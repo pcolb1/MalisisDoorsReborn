@@ -2,17 +2,19 @@ package dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity;
 
 import dev.mostlyharmless.malisisdoorsreborn.common.AutoCloseDoor;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
-import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessControlledDoor;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessHelper;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessLevel;
 import dev.mostlyharmless.malisisdoorsreborn.block.AccessCardReaderCardLevelMode;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmSlidingSealDoorBlock;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.item.HbmSlidingSealDoorBlockItem;
 import dev.mostlyharmless.malisisdoorsreborn.registry.MdrBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -20,7 +22,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,8 +38,16 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
 
     private static final int OPENING_TIME = 20;
 
-    private float progressPrev = 0.0F;
-    private float progress = 0.0F;
+    public enum DoorPhase {
+        CLOSED,
+        OPENING,
+        OPENED,
+        CLOSING
+    }
+
+    private DoorPhase phase = DoorPhase.CLOSED;
+    private int ticks = 0;
+    private int previousTicks = 0;
     private int skinIndex = 0;
     private DoorRedstoneMode redstoneMode = DoorRedstoneMode.DEFAULT;
     private DoorAccessLevel accessLevel = DoorAccessLevel.DEFAULT;
@@ -52,49 +63,99 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
                                   @NotNull final BlockPos pos,
                                   @NotNull final BlockState state,
                                   @NotNull final HbmSlidingSealDoorBlockEntity be) {
-        be.progressPrev = be.progress;
-        final boolean open = state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
-        be.progress = Mth.approach(be.progress, open ? 1.0F : 0.0F, 1.0F / OPENING_TIME);
+        be.tickProgress(level, pos, state);
     }
 
     public static void tickServer(@NotNull final Level level,
                                   @NotNull final BlockPos pos,
                                   @NotNull final BlockState state,
                                   @NotNull final HbmSlidingSealDoorBlockEntity be) {
-        be.progressPrev = be.progress;
-        final boolean open = state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
-        final float target = open ? 1.0F : 0.0F;
-        final float previous = be.progress;
-        be.progress = Mth.approach(be.progress, target, 1.0F / OPENING_TIME);
-        if (previous != target && be.progress == target && state.getBlock() instanceof final HbmSlidingSealDoorBlock doorBlock) {
-            doorBlock.playStopSound(level, pos);
-        }
-        if (be.autoClose.ready(be, level, open, !be.isMoving(true))
-                && state.getBlock() instanceof final HbmSlidingSealDoorBlock doorBlock) {
+        be.tickProgress(level, pos, state);
+        if (be.autoClose.ready(be, level, be.phase == DoorPhase.OPENING || be.phase == DoorPhase.OPENED,
+                be.phase == DoorPhase.OPENED) && state.getBlock() instanceof final HbmSlidingSealDoorBlock doorBlock) {
             doorBlock.closeAutomatically(level, pos);
         }
     }
 
-    public boolean isMoving(final boolean open) {
-        return progress != (open ? 1.0F : 0.0F);
+    private void tickProgress(@NotNull final Level level,
+                              @NotNull final BlockPos pos,
+                              @NotNull final BlockState state) {
+        previousTicks = ticks;
+        if (phase == DoorPhase.OPENING) {
+            ticks = Math.min(OPENING_TIME, ticks + 1);
+            if (ticks == OPENING_TIME) {
+                phase = DoorPhase.OPENED;
+                if (!level.isClientSide() && state.getBlock() instanceof final HbmSlidingSealDoorBlock sealDoor) {
+                    sealDoor.setWholeOpen(level, pos, state, true);
+                    sealDoor.playStopSound(level, pos);
+                }
+            }
+            markForSync(level, pos, state);
+        } else if (phase == DoorPhase.CLOSING) {
+            ticks = Math.max(0, ticks - 1);
+            if (ticks == 0) {
+                phase = DoorPhase.CLOSED;
+                if (!level.isClientSide() && state.getBlock() instanceof final HbmSlidingSealDoorBlock sealDoor) {
+                    sealDoor.setWholeOpen(level, pos, state, false);
+                    sealDoor.playStopSound(level, pos);
+                }
+            }
+            markForSync(level, pos, state);
+        }
+    }
+
+    public void setOpen(final boolean open) {
+        final Level level = getLevel();
+        if (level == null) return;
+        final BlockState state = getBlockState();
+        if (!(state.getBlock() instanceof HbmSlidingSealDoorBlock)) return;
+
+        if (open && phase == DoorPhase.CLOSED) {
+            ticks = 0;
+            previousTicks = 0;
+            phase = DoorPhase.OPENING;
+        } else if (!open && phase == DoorPhase.OPENED) {
+            ticks = OPENING_TIME;
+            previousTicks = OPENING_TIME;
+            phase = DoorPhase.CLOSING;
+        } else {
+            return;
+        }
+
+        DoorAutoClose.transition(level, worldPosition, open, false, -1);
+        markForSync(level, worldPosition, state);
+    }
+
+    public boolean isMoving() {
+        return phase == DoorPhase.OPENING || phase == DoorPhase.CLOSING;
     }
 
     public float getProgress(final float partialTick) {
-        return Mth.lerp(partialTick, progressPrev, progress);
+        return Math.clamp(Mth.lerp(partialTick, previousTicks, ticks) / (float) OPENING_TIME, 0.0F, 1.0F);
     }
 
     private void snapProgressToState(@NotNull final BlockState state) {
         final boolean open = state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
-        progress = open ? 1.0F : 0.0F;
-        progressPrev = progress;
+        phase = open ? DoorPhase.OPENED : DoorPhase.CLOSED;
+        ticks = open ? OPENING_TIME : 0;
+        previousTicks = ticks;
     }
 
-    private void loadShared(@NotNull final CompoundTag tag) {
-        autoClose.load(tag);
-        skinIndex = Math.floorMod(tag.getInt("SkinIndex"), HbmSlidingSealDoorBlockItem.SKIN_COUNT);
-        redstoneMode = tag.contains("RedstoneMode") ? DoorRedstoneMode.fromOrdinal(tag.getInt("RedstoneMode")) : DoorRedstoneMode.DEFAULT;
-        accessLevel = tag.contains("AccessLevel") ? DoorAccessLevel.fromOrdinal(tag.getInt("AccessLevel")) : DoorAccessLevel.DEFAULT;
-        cardLevelMode = DoorAccessHelper.cardLevelModeFromTag(tag, accessLevel);
+    private void markForSync(@NotNull final Level level,
+                             @NotNull final BlockPos pos,
+                             @NotNull final BlockState state) {
+        setChanged();
+        if (!level.isClientSide()) {
+            level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
+        }
+    }
+
+    private void loadShared(@NotNull final ValueInput input) {
+        autoClose.load(input);
+        skinIndex = Math.floorMod(input.getIntOr("SkinIndex", 0), HbmSlidingSealDoorBlockItem.SKIN_COUNT);
+        redstoneMode = DoorRedstoneMode.fromOrdinal(input.getIntOr("RedstoneMode", 0));
+        accessLevel = DoorAccessLevel.fromOrdinal(input.getIntOr("AccessLevel", 0));
+        cardLevelMode = DoorAccessHelper.cardLevelModeFromInput(input, accessLevel);
     }
 
     public int getSkinIndex() {
@@ -107,6 +168,28 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
         if (level != null) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
         }
+    }
+
+    @Override
+    public @NotNull AccessCardReaderCardLevelMode getCardLevelMode() {
+        return cardLevelMode;
+    }
+
+    @Override
+    public void setCardLevelMode(@NotNull final AccessCardReaderCardLevelMode cardLevelMode) {
+        if (this.cardLevelMode == cardLevelMode) return;
+        this.cardLevelMode = cardLevelMode;
+        setChanged();
+        if (level != null) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    @Override
+    public @NotNull AccessCardReaderCardLevelMode cycleCardLevelMode() {
+        final AccessCardReaderCardLevelMode next = cardLevelMode.next();
+        setCardLevelMode(next);
+        return next;
     }
 
     public int cycleSkin() {
@@ -122,7 +205,7 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
         return redstoneMode;
     }
 
-    public void setRedstoneMode(final DoorRedstoneMode redstoneMode) {
+    public void setRedstoneMode(@NotNull final DoorRedstoneMode redstoneMode) {
         this.redstoneMode = redstoneMode;
         setChanged();
         if (level != null) {
@@ -164,60 +247,56 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
     }
 
     @Override
-    public @NotNull AccessCardReaderCardLevelMode getCardLevelMode() {
-        return cardLevelMode;
+    protected void saveAdditional(@NotNull final ValueOutput output) {
+        super.saveAdditional(output);
+        autoClose.save(output);
+        output.putInt("SkinIndex", skinIndex);
+        output.putInt("RedstoneMode", redstoneMode.ordinal());
+        output.putInt("AccessLevel", accessLevel.ordinal());
+        output.putString(DoorAccessHelper.CARD_LEVEL_MODE_TAG, cardLevelMode.serializedName());
+        output.putInt("Phase", phase.ordinal());
+        output.putInt("Ticks", ticks);
     }
 
     @Override
-    public void setCardLevelMode(@NotNull final AccessCardReaderCardLevelMode cardLevelMode) {
-        this.cardLevelMode = cardLevelMode;
-        setChanged();
-        if (level != null) {
-            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
-        }
+    protected void loadAdditional(@NotNull final ValueInput input) {
+        super.loadAdditional(input);
+        loadShared(input);
+        loadAnimation(input);
+    }
+
+    private void loadAnimation(@NotNull final ValueInput input) {
+        final int phaseId = Math.clamp(input.getIntOr("Phase", phaseFromState(getBlockState()).ordinal()), 0, DoorPhase.values().length - 1);
+        phase = DoorPhase.values()[phaseId];
+        ticks = Math.clamp(input.getIntOr("Ticks", ticksForPhase(phase)), 0, OPENING_TIME);
+        previousTicks = ticks;
+    }
+
+    private static DoorPhase phaseFromState(@NotNull final BlockState state) {
+        final boolean open = state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
+        return open ? DoorPhase.OPENED : DoorPhase.CLOSED;
+    }
+
+    private static int ticksForPhase(@NotNull final DoorPhase phase) {
+        return switch (phase) {
+            case OPENING, CLOSED -> 0;
+            case OPENED, CLOSING -> OPENING_TIME;
+        };
     }
 
     @Override
-    public @NotNull AccessCardReaderCardLevelMode cycleCardLevelMode() {
-        setCardLevelMode(cardLevelMode.next());
-        return cardLevelMode;
+    public @NotNull CompoundTag getUpdateTag(@NotNull final HolderGetter.Provider registries) {
+        return saveWithoutMetadata(registries);
     }
 
     @Override
-    protected void saveAdditional(@NotNull final CompoundTag tag) {
-        super.saveAdditional(tag);
-        autoClose.save(tag);
-        tag.putInt("SkinIndex", skinIndex);
-        tag.putInt("RedstoneMode", redstoneMode.ordinal());
-        tag.putInt("AccessLevel", accessLevel.ordinal());
-        tag.putString(DoorAccessHelper.CARD_LEVEL_MODE_TAG, cardLevelMode.serializedName());
+    public void handleUpdateTag(@NotNull final ValueInput input) {
+        loadShared(input);
+        loadAnimation(input);
     }
 
     @Override
-    public void load(@NotNull final CompoundTag tag) {
-        super.load(tag);
-        loadShared(tag);
-        snapProgressToState(getBlockState());
-    }
-
-    @Override
-    public @NotNull CompoundTag getUpdateTag() {
-        return saveWithoutMetadata();
-    }
-
-    @Override
-    public @Nullable ClientboundBlockEntityDataPacket getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
-    }
-
-    @Override
-    public void onDataPacket(final Connection net, final ClientboundBlockEntityDataPacket pkt) {
-        final CompoundTag tag = pkt.getTag();
-        if (tag != null) loadShared(tag);
-    }
-
-    @Override
-    public @NotNull AABB getRenderBoundingBox() {
-        return new AABB(worldPosition.offset(-2, 0, -2), worldPosition.offset(3, 3, 3));
     }
 }

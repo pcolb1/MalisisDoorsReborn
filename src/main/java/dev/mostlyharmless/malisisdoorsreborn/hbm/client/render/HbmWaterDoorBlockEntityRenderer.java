@@ -3,21 +3,28 @@ package dev.mostlyharmless.malisisdoorsreborn.hbm.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmWaterDoorBlock;
-import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmWaterDoorBlockEntity;
 import dev.mostlyharmless.malisisdoorsreborn.client.render.door.CustomDoorBreakingOverlay;
 import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
+import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmWaterDoorBlock;
+import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmWaterDoorBlockEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
-import org.joml.Matrix3f;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.io.BufferedReader;
@@ -29,17 +36,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmWaterDoorBlockEntity> {
+public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmWaterDoorBlockEntity, HbmWaterDoorBlockEntityRenderer.WaterDoorRenderState> {
 
-    private static final ResourceLocation[] TEXTURES = {
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/water_door.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/water_door_clean.png")
+    private static final Identifier[] TEXTURES = {
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_water_door_skin_default"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_water_door_skin_clean")
     };
+    private static final Identifier BLOCK_ATLAS_ID = Identifier.withDefaultNamespace("blocks");
     private static final ObjModel MODEL = ObjModel.load("assets/malisisdoorsreborn/models/pheodoors/water_door.obj");
     private static final float MAX_ROTATION = 120.0F;
 
     @SuppressWarnings("unused")
-    public HbmWaterDoorBlockEntityRenderer(final BlockEntityRendererProvider.Context context) {}
+    public HbmWaterDoorBlockEntityRenderer(final BlockEntityRendererProvider.Context context) {
+    }
+
+    @Override
+    public boolean shouldRenderOffScreen() {
+        return true;
+    }
 
     @Override
     public int getViewDistance() {
@@ -47,57 +61,79 @@ public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmW
     }
 
     @Override
-    public boolean shouldRenderOffScreen(@NotNull final HbmWaterDoorBlockEntity be) {
-        return true;
+    public @NotNull AABB getRenderBoundingBox(@NotNull final HbmWaterDoorBlockEntity be) {
+        final BlockPos pos = be.getBlockPos();
+        return new AABB(
+                pos.getX() - 4.0D, pos.getY(), pos.getZ() - 4.0D,
+                pos.getX() + 4.0D, pos.getY() + 5.0D, pos.getZ() + 4.0D
+        );
     }
 
     @Override
-    public void render(@NotNull final HbmWaterDoorBlockEntity be,
-                       final float partialTick,
-                       @NotNull final PoseStack poseStack,
-                       @NotNull final MultiBufferSource buffer,
-                       final int packedLight,
-                       final int packedOverlay) {
+    public @NotNull WaterDoorRenderState createRenderState() {
+        return new WaterDoorRenderState();
+    }
+
+    @Override
+    public void extractRenderState(@NotNull final HbmWaterDoorBlockEntity be,
+                                   @NotNull final WaterDoorRenderState renderState,
+                                   final float partialTick,
+                                   @NotNull final Vec3 cameraPos,
+                                   @Nullable final ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+        BlockEntityRenderer.super.extractRenderState(be, renderState, partialTick, cameraPos,
+                CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(crumblingOverlay, be.getBlockPos())
+                        ? null
+                        : crumblingOverlay);
+        renderState.clear();
+
         final BlockState state = be.getBlockState();
         if (!(state.getBlock() instanceof HbmWaterDoorBlock)) return;
         if (state.getValue(HbmWaterDoorBlock.PART) != HbmWaterDoorBlock.HbmWaterDoorPart.ROOT) return;
 
-        final Direction facing = state.getValue(HbmWaterDoorBlock.FACING);
-        final DoorHingeSide hinge = state.getValue(HbmWaterDoorBlock.HINGE);
         final float progress = Math.max(0.0F, Math.min(1.0F, be.getProgress(partialTick)));
-        final boolean opening = state.getValue(HbmWaterDoorBlock.OPEN);
-        final float doorProgress = doorProgress(progress, opening);
-        final float boltProgress = boltProgress(progress, opening);
-        final Minecraft minecraft = Minecraft.getInstance();
-        if (CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(minecraft, buffer, be.getBlockPos())) {
-            renderModel(poseStack, minecraft.renderBuffers().bufferSource(), packedLight, packedOverlay, facing, hinge, doorProgress, boltProgress, skinIndexForRender(state, be));
-            return;
-        }
-        renderModel(poseStack, buffer, packedLight, packedOverlay, facing, hinge, doorProgress, boltProgress, skinIndexForRender(state, be));
+        final boolean opening = be.isOpeningOrOpen();
+        renderState.state = state;
+        renderState.facing = state.getValue(HbmWaterDoorBlock.FACING);
+        renderState.hinge = state.getValue(HbmWaterDoorBlock.HINGE);
+        renderState.doorProgress = doorProgress(progress, opening);
+        renderState.boltProgress = boltProgress(progress, opening);
+        renderState.skinIndex = skinIndexForRender(state, be);
+        renderState.packedLight = renderState.lightCoords;
     }
 
+    @Override
+    public void submit(@NotNull final WaterDoorRenderState renderState,
+                       @NotNull final PoseStack poseStack,
+                       @NotNull final SubmitNodeCollector collector,
+                       @NotNull final CameraRenderState cameraState) {
+        if (renderState.state == null || renderState.facing == null || renderState.hinge == null) return;
+        submitModel(poseStack, collector, renderState.packedLight, 0, renderState.facing, renderState.hinge,
+                renderState.doorProgress, renderState.boltProgress, renderState.skinIndex);
+    }
 
-    private static int skinIndexForRender(@NotNull final BlockState state, @NotNull final HbmWaterDoorBlockEntity be) {
+    private static int skinIndexForRender(@NotNull final BlockState state,
+                                          @NotNull final HbmWaterDoorBlockEntity be) {
         final int entitySkin = be.getSkinIndex();
         if (!state.hasProperty(HbmWaterDoorBlock.SKIN)) return entitySkin;
         final int stateSkin = state.getValue(HbmWaterDoorBlock.SKIN);
         return stateSkin != 0 || entitySkin == 0 ? stateSkin : entitySkin;
     }
 
-    public static void renderItem(@NotNull final PoseStack poseStack,
-                                  @NotNull final MultiBufferSource buffer,
+    public static void submitItem(@NotNull final PoseStack poseStack,
+                                  @NotNull final SubmitNodeCollector collector,
                                   final int packedLight,
                                   final int packedOverlay,
                                   final int skinIndex) {
         poseStack.pushPose();
         poseStack.translate(0.5F, -0.05F, 0.5F);
         poseStack.scale(0.26F, 0.26F, 0.26F);
-        renderModel(poseStack, buffer, packedLight, packedOverlay, Direction.SOUTH, DoorHingeSide.LEFT, 0.0F, 0.0F, skinIndex);
+        submitModel(poseStack, collector, packedLight, packedOverlay, Direction.SOUTH, DoorHingeSide.LEFT, 0.0F, 0.0F, skinIndex);
         poseStack.popPose();
     }
 
-    private static void renderModel(@NotNull final PoseStack poseStack,
-                                    @NotNull final MultiBufferSource buffer,
+    @SuppressWarnings({"resource", "SameParameterValue"})
+    private static void submitModel(@NotNull final PoseStack poseStack,
+                                    @NotNull final SubmitNodeCollector collector,
                                     final int packedLight,
                                     final int packedOverlay,
                                     @NotNull final Direction facing,
@@ -105,61 +141,68 @@ public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmW
                                     final float doorProgress,
                                     final float boltProgress,
                                     final int skinIndex) {
-        final ResourceLocation texture = TEXTURES[Math.floorMod(skinIndex, TEXTURES.length)];
-        final VertexConsumer vertexConsumer = buffer.getBuffer(RenderType.entityCutoutNoCull(texture));
+        final TextureAtlasSprite sprite = spriteForSkin(skinIndex);
         final float rotation = doorProgress * MAX_ROTATION;
+        final boolean mirrored = hinge == DoorHingeSide.RIGHT;
 
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(yawFor(facing)));
-
-        // Literal RenderWaterDoor transform sequence. The right-hinged path mirrors
-        // the model explicitly instead of using a negative PoseStack scale, which
-        // corrupts the transformed normals and produces angle-dependent lighting.
+        poseStack.rotateDegrees(Axis.YP, yawFor(facing));
         poseStack.translate(0.375F, 0.0F, 0.0F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(90.0F));
-        final boolean mirrored = hinge == DoorHingeSide.RIGHT;
-        MODEL.frame.render(poseStack.last(), vertexConsumer, packedLight, packedOverlay, mirrored);
+        poseStack.rotateDegrees(Axis.YP, 90.0F);
+
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.frame.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored));
 
         poseStack.pushPose();
         if (mirrored) {
             poseStack.translate(1.1875F, 0.0F, 0.0F);
-            poseStack.mulPose(Axis.YP.rotationDegrees(rotation));
+            poseStack.rotateDegrees(Axis.YP, rotation);
             poseStack.translate(-1.1875F, 0.0F, 0.0F);
         } else {
             poseStack.translate(-1.1875F, 0.0F, 0.0F);
-            poseStack.mulPose(Axis.YP.rotationDegrees(-rotation));
+            poseStack.rotateDegrees(Axis.YP, -rotation);
             poseStack.translate(1.1875F, 0.0F, 0.0F);
         }
-        MODEL.door.render(poseStack.last(), vertexConsumer, packedLight, packedOverlay, mirrored);
+
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.door.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored));
 
         poseStack.pushPose();
         poseStack.translate((mirrored ? 0.4F : -0.4F) * boltProgress, 0.0F, 0.0F);
-        MODEL.bolts.render(poseStack.last(), vertexConsumer, packedLight, packedOverlay, mirrored);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.bolts.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored));
         poseStack.popPose();
 
-        poseStack.pushPose();
         final float wheelPivotX = mirrored ? -0.40625F : 0.40625F;
         final float wheelRotation = (mirrored ? -1.0F : 1.0F) * boltProgress * 360.0F;
+
+        poseStack.pushPose();
         poseStack.translate(wheelPivotX, 2.28125F, 0.0F);
-        poseStack.mulPose(Axis.ZP.rotationDegrees(wheelRotation));
+        poseStack.rotateDegrees(Axis.ZP, wheelRotation);
         poseStack.translate(-wheelPivotX, -2.28125F, 0.0F);
-        MODEL.top.render(poseStack.last(), vertexConsumer, packedLight, packedOverlay, mirrored);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.top.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored));
         poseStack.popPose();
 
         poseStack.pushPose();
         poseStack.translate(wheelPivotX, 0.71875F, 0.0F);
-        poseStack.mulPose(Axis.ZP.rotationDegrees(wheelRotation));
+        poseStack.rotateDegrees(Axis.ZP, wheelRotation);
         poseStack.translate(-wheelPivotX, -0.71875F, 0.0F);
-        MODEL.bottom.render(poseStack.last(), vertexConsumer, packedLight, packedOverlay, mirrored);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.bottom.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored));
         poseStack.popPose();
 
-        // The original renderer intentionally keeps the hinged-door transform active
-        // for the bolts and both lock wheels so they remain attached to the door.
         poseStack.popPose();
         poseStack.popPose();
     }
 
+    private static TextureAtlasSprite spriteForSkin(final int skinIndex) {
+        return Minecraft.getInstance()
+                .getAtlasManager()
+                .getAtlasOrThrow(BLOCK_ATLAS_ID)
+                .getSprite(TEXTURES[Math.floorMod(skinIndex, TEXTURES.length)]);
+    }
 
     private static float doorProgress(final float progress, final boolean opening) {
         if (opening) {
@@ -188,8 +231,6 @@ public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmW
     }
 
     private static float yawFor(final Direction facing) {
-        // HBM RenderDoorGeneric rotation before RenderFireDoor's own fixed +90° rotation:
-        // meta SOUTH -> 270°, EAST -> 0°, NORTH -> 90°, WEST -> 180°.
         return switch (facing) {
             case EAST -> 0.0F;
             case NORTH -> 90.0F;
@@ -312,64 +353,93 @@ public class HbmWaterDoorBlockEntityRenderer implements BlockEntityRenderer<HbmW
 
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay,
                             final boolean mirrored) {
-            for (ObjFace face : faces) face.render(pose, vertexConsumer, packedLight, packedOverlay, mirrored);
+            for (ObjFace face : faces) face.render(pose, vertexConsumer, sprite, packedLight, packedOverlay, mirrored);
         }
-
     }
 
     private record ObjFace(ObjVertex[] vertices) {
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay,
                             final boolean mirrored) {
             if (vertices.length == 3) {
                 if (mirrored) {
-                    emit(vertices[2], pose, vertexConsumer, packedLight, packedOverlay, true);
-                    emit(vertices[1], pose, vertexConsumer, packedLight, packedOverlay, true);
-                    emit(vertices[0], pose, vertexConsumer, packedLight, packedOverlay, true);
-                    emit(vertices[0], pose, vertexConsumer, packedLight, packedOverlay, true);
+                    emit(vertices[2], pose, vertexConsumer, sprite, packedLight, packedOverlay, true);
+                    emit(vertices[1], pose, vertexConsumer, sprite, packedLight, packedOverlay, true);
+                    emit(vertices[0], pose, vertexConsumer, sprite, packedLight, packedOverlay, true);
+                    emit(vertices[0], pose, vertexConsumer, sprite, packedLight, packedOverlay, true);
                 } else {
-                    emit(vertices[0], pose, vertexConsumer, packedLight, packedOverlay, false);
-                    emit(vertices[1], pose, vertexConsumer, packedLight, packedOverlay, false);
-                    emit(vertices[2], pose, vertexConsumer, packedLight, packedOverlay, false);
-                    emit(vertices[2], pose, vertexConsumer, packedLight, packedOverlay, false);
+                    emit(vertices[0], pose, vertexConsumer, sprite, packedLight, packedOverlay, false);
+                    emit(vertices[1], pose, vertexConsumer, sprite, packedLight, packedOverlay, false);
+                    emit(vertices[2], pose, vertexConsumer, sprite, packedLight, packedOverlay, false);
+                    emit(vertices[2], pose, vertexConsumer, sprite, packedLight, packedOverlay, false);
                 }
                 return;
             }
             if (mirrored) {
                 for (int i = vertices.length - 1; i >= 0; i--) {
-                    emit(vertices[i], pose, vertexConsumer, packedLight, packedOverlay, true);
+                    emit(vertices[i], pose, vertexConsumer, sprite, packedLight, packedOverlay, true);
                 }
                 return;
             }
-            for (ObjVertex vertex : vertices) emit(vertex, pose, vertexConsumer, packedLight, packedOverlay, false);
+            for (ObjVertex vertex : vertices) {
+                emit(vertex, pose, vertexConsumer, sprite, packedLight, packedOverlay, false);
+            }
         }
-
 
         private static void emit(final ObjVertex vertex,
                                  final PoseStack.Pose pose,
                                  final VertexConsumer vertexConsumer,
+                                 @Nullable final TextureAtlasSprite sprite,
                                  final int packedLight,
                                  final int packedOverlay,
                                  final boolean mirrored) {
             final Matrix4f poseMatrix = pose.pose();
-            final Matrix3f normalMatrix = pose.normal();
             final float x = mirrored ? -vertex.x : vertex.x;
             final float nx = mirrored ? -vertex.nx : vertex.nx;
-            vertexConsumer.vertex(poseMatrix, x, vertex.y, vertex.z)
-                    .color(255, 255, 255, 255)
-                    .uv(vertex.u, vertex.v)
-                    .overlayCoords(packedOverlay)
-                    .uv2(packedLight)
-                    .normal(normalMatrix, nx, vertex.ny, vertex.nz)
-                    .endVertex();
+            vertexConsumer.addVertex(poseMatrix, x, vertex.y, vertex.z)
+                    .setColor(255, 255, 255, 255)
+                    .setUv(mappedU(sprite, vertex.u), mappedV(sprite, vertex.v))
+                    .setOverlay(packedOverlay)
+                    .setUv2(packedLight & 0xFFFF, packedLight >> 16)
+                    .setNormal(pose, nx, vertex.ny, vertex.nz);
         }
     }
 
-    private record ObjVertex(float x, float y, float z, float u, float v, float nx, float ny, float nz) {}
+    private static float mappedU(@Nullable final TextureAtlasSprite sprite, final float u) {
+        return sprite == null ? u : sprite.getU0() + ((sprite.getU1() - sprite.getU0()) * u);
+    }
 
+    private static float mappedV(@Nullable final TextureAtlasSprite sprite, final float v) {
+        return sprite == null ? v : sprite.getV0() + ((sprite.getV1() - sprite.getV0()) * v);
+    }
+
+    public static final class WaterDoorRenderState extends BlockEntityRenderState {
+        private BlockState state;
+        private Direction facing;
+        private DoorHingeSide hinge;
+        private float doorProgress;
+        private float boltProgress;
+        private int skinIndex;
+        private int packedLight;
+
+        private void clear() {
+            state = null;
+            facing = null;
+            hinge = null;
+            doorProgress = 0.0F;
+            boltProgress = 0.0F;
+            skinIndex = 0;
+            packedLight = 0;
+        }
+    }
+
+    private record ObjVertex(float x, float y, float z, float u, float v, float nx, float ny, float nz) {
+    }
 }

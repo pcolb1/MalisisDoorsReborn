@@ -63,7 +63,7 @@ public final class HbmSlidingBlastDoorSoundHooks {
         minecraft.getSoundManager().play(new SimpleSoundInstance(
                 (state.getValue(HbmSlidingBlastDoorBlock.OPEN)
                         ? MdrSounds.HBM_SLIDING_BLAST_DOOR_OPENED.get()
-                        : MdrSounds.HBM_SLIDING_BLAST_DOOR_SHUT.get()).getLocation(),
+                        : MdrSounds.HBM_SLIDING_BLAST_DOOR_SHUT.get()).location(),
                 SoundSource.BLOCKS,
                 2.0F,
                 1.0F,

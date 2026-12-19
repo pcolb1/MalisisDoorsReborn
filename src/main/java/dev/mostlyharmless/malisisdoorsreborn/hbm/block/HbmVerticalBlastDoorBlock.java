@@ -5,14 +5,12 @@ import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomDoorBreakTarget;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomSkinnedDoorTarget;
-import dev.mostlyharmless.malisisdoorsreborn.client.render.door.CustomDoorBreakHelper;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessHelper;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessLevel;
 import dev.mostlyharmless.malisisdoorsreborn.block.AccessCardReaderCardLevelMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessCardDoorTarget;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmVerticalBlastDoorBlockEntity;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.item.HbmVerticalBlastDoorBlockItem;
-import dev.mostlyharmless.malisisdoorsreborn.hbm.item.HbmScrewdriverItem;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.item.HbmScrewdriverMode;
 import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
 import dev.mostlyharmless.malisisdoorsreborn.network.MdrNetwork;
@@ -28,7 +26,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.StringRepresentable;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -38,6 +35,9 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
@@ -49,7 +49,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -65,16 +64,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
-@SuppressWarnings("deprecation")
 public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implements EntityBlock, SimpleWaterloggedBlock, CustomDoorBreakTarget, CustomSkinnedDoorTarget, HbmScrewdriverDoorTarget, AccessCardDoorTarget {
 
-    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
     public static final BooleanProperty POWERED = BlockStateProperties.POWERED;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
@@ -95,11 +91,6 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                 .setValue(Y_PART, 0)
                 .setValue(PART, HbmVerticalBlastDoorPart.ROOT)
                 .setValue(SKIN, 0));
-    }
-
-    @Override
-    public void initializeClient(@NotNull final Consumer<IClientBlockExtensions> consumer) {
-        CustomDoorBreakHelper.initializeClient(consumer);
     }
 
     @Override
@@ -181,7 +172,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
 
     @Override
     public @NotNull RenderShape getRenderShape(@NotNull final BlockState state) {
-        return RenderShape.ENTITYBLOCK_ANIMATED;
+        return RenderShape.INVISIBLE;
     }
 
     @Override
@@ -197,22 +188,24 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
     }
 
     @Override
-    public @NotNull BlockState updateShape(@NotNull final BlockState state,
-                                           @NotNull final Direction direction,
-                                           @NotNull final BlockState neighbourState,
-                                           @NotNull final LevelAccessor level,
-                                           @NotNull final BlockPos pos,
-                                           @NotNull final BlockPos neighbourPos) {
+    protected @NotNull BlockState updateShape(@NotNull final BlockState state,
+                                              @NotNull final LevelReader level,
+                                              @NotNull final ScheduledTickAccess scheduledTickAccess,
+                                              @NotNull final BlockPos pos,
+                                              @NotNull final Direction direction,
+                                              @NotNull final BlockPos neighbourPos,
+                                              @NotNull final BlockState neighbourState,
+                                              @NotNull final RandomSource random) {
         if (state.getValue(WATERLOGGED)) {
-            level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+            scheduledTickAccess.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
-        return super.updateShape(state, direction, neighbourState, level, pos, neighbourPos);
+        return super.updateShape(state, level, scheduledTickAccess, pos, direction, neighbourPos, neighbourState, random);
     }
 
     @Override
-    public @NotNull FluidState getFluidState(@NotNull final BlockState state) {
+    protected @NotNull FluidState getFluidState(@NotNull final BlockState state) {
         return state.getValue(WATERLOGGED)
-                ? Fluids.WATER.getSource(false)
+                ? Fluids.WATER.getSource()
                 : super.getFluidState(state);
     }
 
@@ -222,7 +215,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                             @NotNull final BlockState state,
                             @Nullable final LivingEntity placer,
                             @NotNull final ItemStack stack) {
-        if (!level.isClientSide) {
+        if (!level.isClientSide()) {
             final int skinIndex = HbmVerticalBlastDoorBlockItem.skinIndexFromStack(stack);
             final DoorRedstoneMode redstoneMode = HbmVerticalBlastDoorBlockItem.redstoneModeFromStack(stack);
             final DoorAccessLevel accessLevel = HbmVerticalBlastDoorBlockItem.accessLevelFromStack(stack);
@@ -261,29 +254,43 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
     }
 
     @Override
-    public @NotNull InteractionResult use(@NotNull final BlockState state,
-                                          @NotNull final Level level,
-                                          @NotNull final BlockPos pos,
-                                          @NotNull final Player player,
-                                          @NotNull final InteractionHand hand,
-                                          @NotNull final BlockHitResult hit) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+    public @NotNull InteractionResult useWithoutItem(@NotNull final BlockState state,
+                                                     @NotNull final Level level,
+                                                     @NotNull final BlockPos pos,
+                                                     @NotNull final Player player,
+                                                     @NotNull final BlockHitResult hit) {
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
         final BlockPos rootPos = rootPos(pos, state);
         final BlockState root = level.getBlockState(rootPos);
         if (!(root.getBlock() instanceof final HbmVerticalBlastDoorBlock doorBlock)) return InteractionResult.PASS;
         if (isDoorMoving(level, rootPos, root)) return InteractionResult.CONSUME;
 
-        final ItemStack held = player.getItemInHand(hand);
-        if (player.isShiftKeyDown() && held.is(MdrItems.HBM_SCREWDRIVER.get())) {
-            if (level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity accessDoor
-                    && !DoorAccessHelper.canOpen(player, accessDoor)) {
-                return InteractionResult.CONSUME;
-            }
-            return doorBlock.applyHbmScrewdriverMode(level, pos, state, player, HbmScrewdriverItem.modeFromStack(held));
+        if (level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity accessDoor
+                && !DoorAccessHelper.canOpen(player, accessDoor)) {
+                    DoorAccessHelper.showAccessLevel(player, accessDoor.getAccessLevel());
+            return InteractionResult.CONSUME;
         }
 
+        if (!doorBlock.canManualToggle(level, rootPos)) return InteractionResult.CONSUME;
+        doorBlock.setDoorOpen(level, rootPos, !root.getValue(OPEN), player);
+        return InteractionResult.CONSUME;
+    }
+
+    @Override
+    public @NotNull InteractionResult applyAccessCard(@NotNull final Level level,
+                                                      @NotNull final BlockPos pos,
+                                                      @NotNull final BlockState state,
+                                                      @NotNull final Player player,
+                                                      @NotNull final ItemStack cardStack) {
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
+
+        final BlockPos rootPos = rootPos(pos, state);
+        final BlockState root = level.getBlockState(rootPos);
+        if (!(root.getBlock() instanceof final HbmVerticalBlastDoorBlock doorBlock)) return InteractionResult.PASS;
+        if (isDoorMoving(level, rootPos, root)) return InteractionResult.CONSUME;
+
         if (level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity accessDoor) {
-            final InteractionResult accessResult = DoorAccessHelper.handleAccessCardUse(level, rootPos, player, accessDoor, DoorAccessHelper.cardStackForAccessEdit(player, held));
+            final InteractionResult accessResult = DoorAccessHelper.handleAccessCardUse(level, rootPos, player, accessDoor, cardStack);
             if (accessResult != InteractionResult.PASS) {
                 scheduleGroupRefresh(level, rootPos, root.getValue(FACING));
                 return accessResult;
@@ -300,34 +307,12 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
     }
 
     @Override
-    public @NotNull InteractionResult applyAccessCard(@NotNull final Level level,
-                                                         @NotNull final BlockPos pos,
-                                                         @NotNull final BlockState state,
-                                                         @NotNull final Player player,
-                                                         @NotNull final ItemStack cardStack) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
-
-        final BlockPos rootPos = rootPos(pos, state);
-        final BlockState root = level.getBlockState(rootPos);
-        if (root.getBlock() != this) return InteractionResult.PASS;
-        if (isDoorMoving(level, rootPos, root)) return InteractionResult.CONSUME;
-
-        if (level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity accessDoor) {
-            final InteractionResult result = DoorAccessHelper.handleAccessCardUse(level, rootPos, player, accessDoor, cardStack);
-            if (result != InteractionResult.PASS) scheduleGroupRefresh(level, rootPos, root.getValue(FACING));
-            return result;
-        }
-
-        return InteractionResult.PASS;
-    }
-
-    @Override
     public @NotNull InteractionResult applyHbmScrewdriverMode(@NotNull final Level level,
                                                               @NotNull final BlockPos pos,
                                                               @NotNull final BlockState state,
                                                               @NotNull final Player player,
                                                               @NotNull final HbmScrewdriverMode mode) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
         final BlockPos root = rootPos(pos, state);
         if (!(level.getBlockEntity(root) instanceof final HbmVerticalBlastDoorBlockEntity door)
                 || !DoorAccessHelper.canOpen(player, door) || door.isMoving(door.getBlockState().getValue(OPEN))) {
@@ -357,7 +342,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                                                                          @NotNull final BlockPos pos,
                                                                          @NotNull final BlockState state,
                                                                          @NotNull final Player player) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
 
         final BlockPos rootPos = rootPos(pos, state);
         final BlockState root = level.getBlockState(rootPos);
@@ -377,7 +362,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                                                                 @NotNull final BlockPos pos,
                                                                 @NotNull final BlockState state,
                                                                 @NotNull final Player player) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
 
         final BlockPos rootPos = rootPos(pos, state);
         final BlockState root = level.getBlockState(rootPos);
@@ -394,7 +379,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                     updateDoorSkin(level, member, root.getValue(FACING), skinIndex);
                 }
             }
-            player.displayClientMessage(Component.translatable("tooltip.malisisdoorsreborn.label.skin", HbmVerticalBlastDoorBlockItem.skinName(skinIndex)), true);
+            player.sendOverlayMessage(Component.translatable("tooltip.malisisdoorsreborn.label.skin", HbmVerticalBlastDoorBlockItem.skinName(skinIndex)));
             playScrewdriverClick(level, rootPos);
             return InteractionResult.CONSUME;
         }
@@ -406,7 +391,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                                                                         @NotNull final BlockPos pos,
                                                                         @NotNull final BlockState state,
                                                                         @NotNull final Player player) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
 
         final BlockPos rootPos = rootPos(pos, state);
         final BlockState root = level.getBlockState(rootPos);
@@ -426,7 +411,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
             for (BlockPos member : roots) {
                 scheduleGroupRefresh(level, member, root.getValue(FACING));
             }
-            player.displayClientMessage(Component.translatable("tooltip.malisisdoorsreborn.label.redstone", mode.displayName()), true);
+            player.sendOverlayMessage(Component.translatable("tooltip.malisisdoorsreborn.label.redstone", mode.displayName()));
             playScrewdriverClick(level, rootPos);
             return InteractionResult.CONSUME;
         }
@@ -444,29 +429,25 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                                 @NotNull final Level level,
                                 @NotNull final BlockPos pos,
                                 @NotNull final Block neighbourBlock,
-                                @NotNull final BlockPos neighbourPos,
+                                @Nullable final Orientation orientation,
                                 final boolean isMoving) {
-        if (level.isClientSide) return;
+        if (level.isClientSide()) return;
 
         final BlockPos rootPos = rootPos(pos, state);
-        if (isSameDoorPart(level, neighbourPos, rootPos)) return;
         if (level.getBlockState(rootPos).getBlock() == this) level.scheduleTick(rootPos, this, 1);
     }
 
     @Override
-    public void onRemove(@NotNull final BlockState state,
-                         @NotNull final Level level,
-                         @NotNull final BlockPos pos,
-                         @NotNull final BlockState newState,
-                         final boolean isMoving) {
-        if (!level.isClientSide && state.getBlock() != newState.getBlock()) {
-            if (state.getValue(PART) == HbmVerticalBlastDoorPart.ROOT && newState.is(Blocks.BARRIER)) {
-                scheduleRootReplacementCheck(level, pos, state.getValue(FACING));
-            } else {
-                removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
-            }
+    protected void affectNeighborsAfterRemoval(@NotNull final BlockState state,
+                                               @NotNull final ServerLevel level,
+                                               @NotNull final BlockPos pos,
+                                               final boolean movedByPiston) {
+        if (state.getValue(PART) == HbmVerticalBlastDoorPart.ROOT && level.getBlockState(pos).is(Blocks.BARRIER)) {
+            scheduleRootReplacementCheck(level, pos, state.getValue(FACING));
+        } else {
+            removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
         }
-        super.onRemove(state, level, pos, newState, isMoving);
+        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
     }
 
     @Override
@@ -519,6 +500,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                                        @NotNull final Level level,
                                        @NotNull final BlockPos pos,
                                        @NotNull final Player player,
+                                       @NotNull final ItemStack toolStack,
                                        final boolean willHarvest,
                                        @NotNull final FluidState fluid) {
         if (willHarvest && level instanceof final ServerLevel serverLevel && !player.isCreative()) {
@@ -527,8 +509,8 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
             if (root.getBlock() == this && !pos.equals(rootPos)) {
                 // Capture the root drops before removing the door's block entity.
                 final List<ItemStack> drops = Block.getDrops(root, serverLevel, rootPos,
-                        level.getBlockEntity(rootPos), player, ItemStack.EMPTY);
-                final boolean removed = super.onDestroyedByPlayer(state, level, pos, player, true, fluid);
+                        level.getBlockEntity(rootPos), player, toolStack);
+                final boolean removed = super.onDestroyedByPlayer(state, level, pos, player, toolStack, true, fluid);
                 if (removed) {
                     for (final ItemStack drop : drops) {
                         popResource(level, rootPos, drop);
@@ -537,13 +519,15 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                 return removed;
             }
         }
-        return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
+        return super.onDestroyedByPlayer(state, level, pos, player, toolStack, willHarvest, fluid);
     }
 
     @Override
-    public @NotNull ItemStack getCloneItemStack(@NotNull final BlockGetter level,
+    public @NotNull ItemStack getCloneItemStack(@NotNull final LevelReader level,
                                                 @NotNull final BlockPos pos,
-                                                @NotNull final BlockState state) {
+                                                @NotNull final BlockState state,
+                                                final boolean includeData,
+                                                @NotNull final Player player) {
         final BlockPos rootPos = rootPos(pos, state);
         final DoorRedstoneMode redstoneMode = level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity door ? door.getRedstoneMode() : DoorRedstoneMode.DEFAULT;
         final DoorAccessLevel accessLevel = level.getBlockEntity(rootPos) instanceof final HbmVerticalBlastDoorBlockEntity door ? door.getAccessLevel() : DoorAccessLevel.DEFAULT;
@@ -581,12 +565,11 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
     }
 
     @Override
-    public boolean isPathfindable(@NotNull final BlockState state,
-                                  @NotNull final BlockGetter level,
-                                  @NotNull final BlockPos pos,
-                                  @NotNull final PathComputationType type) {
-        if (type == PathComputationType.LAND) return collisionShapeForPart(state, level, pos).isEmpty();
-        return super.isPathfindable(state, level, pos, type);
+    protected boolean isPathfindable(@NotNull final BlockState state,
+                                     @NotNull final PathComputationType type) {
+        if (type == PathComputationType.LAND) return state.getValue(OPEN)
+                && state.getValue(Y_PART) > 0 && state.getValue(Y_PART) < HEIGHT - 1;
+        return super.isPathfindable(state, type);
     }
 
     @Override
@@ -629,19 +612,13 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                 || state.getValue(PART) != HbmVerticalBlastDoorPart.ROOT) {
             return null;
         }
-        if (level.isClientSide) {
+        if (level.isClientSide()) {
             return (lvl, pos, st, be) -> HbmVerticalBlastDoorBlockEntity.tickClient(lvl, pos, st, (HbmVerticalBlastDoorBlockEntity) be);
         }
         return (lvl, pos, st, be) -> HbmVerticalBlastDoorBlockEntity.tickServer(lvl, pos, st, (HbmVerticalBlastDoorBlockEntity) be);
     }
 
 
-    private boolean isSameDoorPart(final Level level, final BlockPos neighbourPos, final BlockPos rootPos) {
-        if (!level.isLoaded(neighbourPos)) return false;
-        final BlockState neighbour = level.getBlockState(neighbourPos);
-        if (neighbour.getBlock() != this) return false;
-        return rootPos(neighbourPos, neighbour).equals(rootPos);
-    }
 
     private boolean canPlaceDoor(final LevelAccessor level, final BlockPos rootPos, final BlockPlaceContext context) {
         for (int y = 0; y < HEIGHT; y++) {
@@ -695,7 +672,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
             final BlockPos partPos = rootPos.above(y);
             final BlockState state = level.getBlockState(partPos);
             if (!isDoorPart(state, partPos, rootPos, facing, y) || state.getValue(SKIN) == normalisedSkin) continue;
-            level.setBlock(partPos, state.setValue(SKIN, normalisedSkin), Block.UPDATE_CLIENTS);
+            level.setBlock(partPos, state.setValue(SKIN, normalisedSkin), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
     }
 
@@ -768,7 +745,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
                 if (!compatibleRoot(level, candidate, facing, origin)) break;
                 if (roots.size() >= MdrDefaults.VERTICAL_BLAST_DOOR_MAX_CONNECTED_WIDTH) return List.of();
                 if (direction == side) roots.add(candidate);
-                else roots.add(0, candidate);
+                else roots.addFirst(candidate);
             }
         }
         return roots;
@@ -818,11 +795,9 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
 
     public void closeAutomatically(@NotNull final Level level, @NotNull final BlockPos root) {
         if (!(level.getBlockEntity(root) instanceof final HbmVerticalBlastDoorBlockEntity be)) return;
-
         final List<BlockPos> roots = connectedRoots(level, root);
         if (roots.isEmpty() || groupMoving(level, roots)) return;
         if (DoorAutoClose.heldOpen(be, groupPowered(level, roots))) return;
-
         setDoorOpen(level, root, false, null);
     }
 
@@ -861,7 +836,7 @@ public class HbmVerticalBlastDoorBlock extends StrengthConfiguredBlock implement
             BlockState next = state;
             if (powered != null) next = next.setValue(POWERED, powered);
             if (open != null) next = next.setValue(OPEN, open);
-            if (next != state) level.setBlock(pos, next, Block.UPDATE_CLIENTS);
+            if (next != state) level.setBlock(pos, next, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
     }
 

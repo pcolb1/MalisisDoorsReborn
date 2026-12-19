@@ -52,9 +52,9 @@ public final class HbmBreakingOverlayHelper {
     }
 
     public static AABB centredSlab(@NotNull final AABB bounds,
-                                    @NotNull final Direction facing,
-                                    final double minDepth,
-                                    final double maxDepth) {
+                                   @NotNull final Direction facing,
+                                   final double minDepth,
+                                   final double maxDepth) {
         return facing.getAxis() == Direction.Axis.Z
                 ? new AABB(bounds.minX, bounds.minY, minDepth, bounds.maxX, bounds.maxY, maxDepth)
                 : new AABB(minDepth, bounds.minY, bounds.minZ, maxDepth, bounds.maxY, bounds.maxZ);

@@ -3,20 +3,27 @@ package dev.mostlyharmless.malisisdoorsreborn.hbm.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmVaultDoorBlock;
-import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmVaultDoorBlockEntity;
 import dev.mostlyharmless.malisisdoorsreborn.client.render.door.CustomDoorBreakingOverlay;
 import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
+import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmVaultDoorBlock;
+import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmVaultDoorBlockEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
-import org.joml.Matrix3f;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.io.BufferedReader;
@@ -28,30 +35,31 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmVaultDoorBlockEntity> {
+public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmVaultDoorBlockEntity, HbmVaultDoorBlockEntityRenderer.VaultDoorRenderState> {
 
-    private static final ResourceLocation[] DOOR_TEXTURES = {
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_3.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_3.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_3.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_4.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_4.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png")
+    private static final Identifier[] DOOR_TEXTURES = {
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_3"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_3"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_3"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_4"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_4"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s")
     };
-    private static final ResourceLocation[] LABEL_TEXTURES = {
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_101.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_87.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_106.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_81.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_111.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_2.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_99.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_17.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_18.png")
+    private static final Identifier[] LABEL_TEXTURES = {
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_101"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_87"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_106"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_81"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_111"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_2"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_99"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_17"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_18")
     };
+    private static final Identifier BLOCK_ATLAS_ID = Identifier.withDefaultNamespace("blocks");
     private static final ObjModel MODEL = ObjModel.load("assets/malisisdoorsreborn/models/pheodoors/vault_door.obj");
     private static final float MAX_SLIDE = 5.0F;
     private static final float MAX_PULL = 1.0F;
@@ -66,36 +74,60 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
     public HbmVaultDoorBlockEntityRenderer(final BlockEntityRendererProvider.Context context) {}
 
     @Override
+    public boolean shouldRenderOffScreen() {
+        return true;
+    }
+
+    @Override
     public int getViewDistance() {
         return MdrDefaults.LARGE_SPECIAL_DOOR_VIEW_DISTANCE;
     }
 
     @Override
-    public boolean shouldRenderOffScreen(@NotNull final HbmVaultDoorBlockEntity be) {
-        return true;
+    public @NotNull AABB getRenderBoundingBox(@NotNull final HbmVaultDoorBlockEntity be) {
+        final BlockPos pos = be.getBlockPos();
+        return new AABB(
+                pos.getX() - 8.0D, pos.getY(), pos.getZ() - 8.0D,
+                pos.getX() + 8.0D, pos.getY() + 6.0D, pos.getZ() + 8.0D
+        );
     }
 
     @Override
-    public void render(@NotNull final HbmVaultDoorBlockEntity be,
-                       final float partialTick,
-                       @NotNull final PoseStack poseStack,
-                       @NotNull final MultiBufferSource buffer,
-                       final int packedLight,
-                       final int packedOverlay) {
+    public @NotNull VaultDoorRenderState createRenderState() {
+        return new VaultDoorRenderState();
+    }
+
+    @Override
+    public void extractRenderState(@NotNull final HbmVaultDoorBlockEntity be,
+                                   @NotNull final VaultDoorRenderState renderState,
+                                   final float partialTick,
+                                   @NotNull final Vec3 cameraPos,
+                                   @Nullable final ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+        BlockEntityRenderer.super.extractRenderState(be, renderState, partialTick, cameraPos,
+                CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(crumblingOverlay, be.getBlockPos())
+                        ? null
+                        : crumblingOverlay);
+        renderState.clear();
+
         final BlockState state = be.getBlockState();
         if (!(state.getBlock() instanceof HbmVaultDoorBlock)) return;
         if (state.getValue(HbmVaultDoorBlock.PART) != HbmVaultDoorBlock.HbmVaultDoorPart.ROOT) return;
 
-        final Direction facing = state.getValue(HbmVaultDoorBlock.FACING);
-        final float progress = Math.max(0.0F, Math.min(1.0F, be.getProgress(partialTick)));
-        final Minecraft minecraft = Minecraft.getInstance();
-        if (CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(minecraft, buffer, be.getBlockPos())) {
-            renderModel(poseStack, minecraft.renderBuffers().bufferSource(), packedLight, packedOverlay, facing, progress, skinIndexForRender(state, be));
-            return;
-        }
-        renderModel(poseStack, buffer, packedLight, packedOverlay, facing, progress, skinIndexForRender(state, be));
+        renderState.state = state;
+        renderState.facing = state.getValue(HbmVaultDoorBlock.FACING);
+        renderState.progress = Math.max(0.0F, Math.min(1.0F, be.getProgress(partialTick)));
+        renderState.skinIndex = skinIndexForRender(state, be);
+        renderState.packedLight = renderState.lightCoords;
     }
 
+    @Override
+    public void submit(@NotNull final VaultDoorRenderState renderState,
+                       @NotNull final PoseStack poseStack,
+                       @NotNull final SubmitNodeCollector collector,
+                       @NotNull final CameraRenderState cameraState) {
+        if (renderState.state == null || renderState.facing == null) return;
+        submitModel(poseStack, collector, renderState.packedLight, 0, renderState.facing, renderState.progress, renderState.skinIndex);
+    }
 
     private static int skinIndexForRender(@NotNull final BlockState state, @NotNull final HbmVaultDoorBlockEntity be) {
         final int entitySkin = be.getSkinIndex();
@@ -104,46 +136,50 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
         return stateSkin != 0 || entitySkin == 0 ? stateSkin : entitySkin;
     }
 
-    public static void renderItem(@NotNull final PoseStack poseStack,
-                                  @NotNull final MultiBufferSource buffer,
+    @SuppressWarnings("resource")
+    public static void submitItem(@NotNull final PoseStack poseStack,
+                                  @NotNull final SubmitNodeCollector collector,
                                   final int packedLight,
                                   final int packedOverlay,
                                   final int skinIndex) {
         final int normalisedSkin = Math.floorMod(skinIndex, DOOR_TEXTURES.length);
+        final TextureAtlasSprite doorSprite = doorSpriteFor(normalisedSkin);
+        final TextureAtlasSprite labelSprite = labelSpriteFor(normalisedSkin);
 
         poseStack.pushPose();
         applyItemBaseTransform(poseStack);
-
-        final VertexConsumer doorConsumer = buffer.getBuffer(RenderType.entityCutout(DOOR_TEXTURES[normalisedSkin]));
-        MODEL.door.render(poseStack.last(), doorConsumer, packedLight, packedOverlay);
-
-        final VertexConsumer labelConsumer = buffer.getBuffer(RenderType.entityCutout(LABEL_TEXTURES[normalisedSkin]));
-        MODEL.label.render(poseStack.last(), labelConsumer, packedLight, packedOverlay);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.door.render(pose, vertexConsumer, doorSprite, packedLight, packedOverlay));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.label.render(pose, vertexConsumer, labelSprite, packedLight, packedOverlay));
         poseStack.popPose();
     }
-
 
     private static void applyItemBaseTransform(@NotNull final PoseStack poseStack) {
         poseStack.translate(0.5F, 0.5F, 0.5F);
         poseStack.scale(ITEM_BASE_SCALE, ITEM_BASE_SCALE, ITEM_BASE_SCALE);
-        poseStack.mulPose(Axis.YP.rotationDegrees(-90.0F));
+        poseStack.rotateDegrees(Axis.YP, -90.0F);
         poseStack.translate(-ITEM_DOOR_CENTER_X, -ITEM_DOOR_CENTER_Y, -ITEM_DOOR_CENTER_Z);
     }
 
-    private static void renderModel(@NotNull final PoseStack poseStack,
-                                    @NotNull final MultiBufferSource buffer,
+    @SuppressWarnings({"SameParameterValue","resource"})
+    private static void submitModel(@NotNull final PoseStack poseStack,
+                                    @NotNull final SubmitNodeCollector collector,
                                     final int packedLight,
                                     final int packedOverlay,
                                     @NotNull final Direction facing,
                                     final float progress,
                                     final int skinIndex) {
         final int normalisedSkin = Math.floorMod(skinIndex, DOOR_TEXTURES.length);
+        final TextureAtlasSprite doorSprite = doorSpriteFor(normalisedSkin);
+        final TextureAtlasSprite labelSprite = labelSpriteFor(normalisedSkin);
+
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(yawFor(facing)));
+        poseStack.rotateDegrees(Axis.YP, yawFor(facing));
 
-        final VertexConsumer doorConsumer = buffer.getBuffer(RenderType.entityCutout(DOOR_TEXTURES[normalisedSkin]));
-        MODEL.frame.render(poseStack.last(), doorConsumer, packedLight, packedOverlay);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.frame.render(pose, vertexConsumer, doorSprite, packedLight, packedOverlay));
 
         final float pull = pullFor(progress) * MAX_PULL;
         final float slide = slideFor(progress) * MAX_SLIDE;
@@ -152,12 +188,12 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
         poseStack.pushPose();
         poseStack.translate(-pull, 0.0F, slide);
         poseStack.translate(0.0F, 2.5F, 0.0F);
-        poseStack.mulPose(Axis.XP.rotationDegrees(roll));
+        poseStack.rotateDegrees(Axis.XP, roll);
         poseStack.translate(0.0F, -2.5F, 0.0F);
-        MODEL.door.render(poseStack.last(), doorConsumer, packedLight, packedOverlay);
-
-        final VertexConsumer labelConsumer = buffer.getBuffer(RenderType.entityCutout(LABEL_TEXTURES[normalisedSkin]));
-        MODEL.label.render(poseStack.last(), labelConsumer, packedLight, packedOverlay);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.door.render(pose, vertexConsumer, doorSprite, packedLight, packedOverlay));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.label.render(pose, vertexConsumer, labelSprite, packedLight, packedOverlay));
         poseStack.popPose();
 
         poseStack.popPose();
@@ -179,8 +215,21 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
         return Math.max(0.0F, Math.min(1.0F, (t - 0.3333F) / 0.6667F));
     }
 
+    private static TextureAtlasSprite doorSpriteFor(final int skinIndex) {
+        return Minecraft.getInstance()
+                .getAtlasManager()
+                .getAtlasOrThrow(BLOCK_ATLAS_ID)
+                .getSprite(DOOR_TEXTURES[Math.floorMod(skinIndex, DOOR_TEXTURES.length)]);
+    }
+
+    private static TextureAtlasSprite labelSpriteFor(final int skinIndex) {
+        return Minecraft.getInstance()
+                .getAtlasManager()
+                .getAtlasOrThrow(BLOCK_ATLAS_ID)
+                .getSprite(LABEL_TEXTURES[Math.floorMod(skinIndex, LABEL_TEXTURES.length)]);
+    }
+
     private static float yawFor(final Direction facing) {
-        // HBM RenderDoorGeneric orientation: meta SOUTH -> 270°, EAST -> 0°, NORTH -> 90°, WEST -> 180°.
         return switch (facing) {
             case EAST -> 0.0F;
             case NORTH -> 90.0F;
@@ -310,41 +359,66 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
 
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay) {
-            for (ObjFace face : faces) face.render(pose, vertexConsumer, packedLight, packedOverlay);
+            for (ObjFace face : faces) face.render(pose, vertexConsumer, sprite, packedLight, packedOverlay);
         }
     }
 
     private record ObjFace(ObjVertex[] vertices) {
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay) {
             if (vertices.length == 3) {
-                emit(vertices[0], pose, vertexConsumer, packedLight, packedOverlay);
-                emit(vertices[1], pose, vertexConsumer, packedLight, packedOverlay);
-                emit(vertices[2], pose, vertexConsumer, packedLight, packedOverlay);
-                emit(vertices[2], pose, vertexConsumer, packedLight, packedOverlay);
+                emit(vertices[0], pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(vertices[1], pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(vertices[2], pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(vertices[2], pose, vertexConsumer, sprite, packedLight, packedOverlay);
                 return;
             }
-            for (ObjVertex vertex : vertices) emit(vertex, pose, vertexConsumer, packedLight, packedOverlay);
+            for (ObjVertex vertex : vertices) emit(vertex, pose, vertexConsumer, sprite, packedLight, packedOverlay);
         }
 
         private static void emit(final ObjVertex vertex,
                                  final PoseStack.Pose pose,
                                  final VertexConsumer vertexConsumer,
+                                 @Nullable final TextureAtlasSprite sprite,
                                  final int packedLight,
                                  final int packedOverlay) {
             final Matrix4f poseMatrix = pose.pose();
-            final Matrix3f normalMatrix = pose.normal();
-            vertexConsumer.vertex(poseMatrix, vertex.x, vertex.y, vertex.z)
-                    .color(255, 255, 255, 255)
-                    .uv(vertex.u, vertex.v)
-                    .overlayCoords(packedOverlay)
-                    .uv2(packedLight)
-                    .normal(normalMatrix, vertex.nx, vertex.ny, vertex.nz)
-                    .endVertex();
+            vertexConsumer.addVertex(poseMatrix, vertex.x, vertex.y, vertex.z)
+                    .setColor(255, 255, 255, 255)
+                    .setUv(mappedU(sprite, vertex.u), mappedV(sprite, vertex.v))
+                    .setOverlay(packedOverlay)
+                    .setUv2(packedLight & 0xFFFF, packedLight >> 16)
+                    .setNormal(pose, vertex.nx, vertex.ny, vertex.nz);
+        }
+    }
+
+    private static float mappedU(@Nullable final TextureAtlasSprite sprite, final float u) {
+        return sprite == null ? u : sprite.getU0() + ((sprite.getU1() - sprite.getU0()) * u);
+    }
+
+    private static float mappedV(@Nullable final TextureAtlasSprite sprite, final float v) {
+        return sprite == null ? v : sprite.getV0() + ((sprite.getV1() - sprite.getV0()) * v);
+    }
+
+    public static final class VaultDoorRenderState extends BlockEntityRenderState {
+        private BlockState state;
+        private Direction facing;
+        private float progress;
+        private int skinIndex;
+        private int packedLight;
+
+        private void clear() {
+            state = null;
+            facing = null;
+            progress = 0.0F;
+            skinIndex = 0;
+            packedLight = 0;
         }
     }
 

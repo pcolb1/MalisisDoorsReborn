@@ -8,15 +8,22 @@ import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.block.HbmSlidingBlastDoorBlock;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity.HbmSlidingBlastDoorBlockEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
-import org.joml.Matrix3f;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.io.BufferedReader;
@@ -28,12 +35,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRenderer<HbmSlidingBlastDoorBlockEntity> {
+public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRenderer<HbmSlidingBlastDoorBlockEntity, HbmSlidingBlastDoorBlockEntityRenderer.SlidingBlastDoorRenderState> {
 
-    private static final ResourceLocation[] TEXTURES = {
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/blast_door.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/blast_door_industrial.png")
+    private static final Identifier[] TEXTURES = {
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_sliding_blast_door_skin_default"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_sliding_blast_door_skin_industrial")
     };
+    private static final Identifier BLOCK_ATLAS_ID = Identifier.withDefaultNamespace("blocks");
     private static final ObjModel MODEL = ObjModel.load("assets/malisisdoorsreborn/models/pheodoors/blast_door.obj");
     private static final float MAX_OPEN = 2.125F;
     private static final float CLIP_MIN_Z = -2.5F;
@@ -41,7 +49,11 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
     private static final float LOCK_PIVOT_Y = 1.8125F;
 
     @SuppressWarnings("unused")
-    public HbmSlidingBlastDoorBlockEntityRenderer(final BlockEntityRendererProvider.Context context) {
+    public HbmSlidingBlastDoorBlockEntityRenderer(final BlockEntityRendererProvider.Context context) {}
+
+    @Override
+    public boolean shouldRenderOffScreen() {
+        return true;
     }
 
     @Override
@@ -50,39 +62,59 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
     }
 
     @Override
-    public boolean shouldRenderOffScreen(@NotNull final HbmSlidingBlastDoorBlockEntity be) {
-        return true;
+    public @NotNull AABB getRenderBoundingBox(@NotNull final HbmSlidingBlastDoorBlockEntity be) {
+        final BlockPos pos = be.getBlockPos();
+        return new AABB(
+                pos.getX() - 5.0D, pos.getY(), pos.getZ() - 5.0D,
+                pos.getX() + 5.0D, pos.getY() + 5.0D, pos.getZ() + 5.0D
+        );
     }
 
     @Override
-    public void render(@NotNull final HbmSlidingBlastDoorBlockEntity blockEntity,
-                       final float partialTick,
-                       @NotNull final PoseStack poseStack,
-                       @NotNull final MultiBufferSource buffer,
-                       final int packedLight,
-                       final int packedOverlay) {
-        final BlockState state = blockEntity.getBlockState();
+    public @NotNull SlidingBlastDoorRenderState createRenderState() {
+        return new SlidingBlastDoorRenderState();
+    }
+
+    @Override
+    public void extractRenderState(@NotNull final HbmSlidingBlastDoorBlockEntity be,
+                                   @NotNull final SlidingBlastDoorRenderState renderState,
+                                   final float partialTick,
+                                   @NotNull final Vec3 cameraPos,
+                                   @Nullable final ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+        BlockEntityRenderer.super.extractRenderState(be, renderState, partialTick, cameraPos,
+                CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(crumblingOverlay, be.getBlockPos())
+                        ? null
+                        : crumblingOverlay);
+        renderState.clear();
+
+        final BlockState state = be.getBlockState();
         if (!(state.getBlock() instanceof HbmSlidingBlastDoorBlock)) return;
         if (state.getValue(HbmSlidingBlastDoorBlock.PART) != HbmSlidingBlastDoorBlock.HbmSlidingBlastDoorPart.ROOT) return;
 
-        final Direction facing = state.getValue(HbmSlidingBlastDoorBlock.FACING);
-        final float progress = blockEntity.getProgress(partialTick);
+        final float progress = be.getProgress(partialTick);
         final boolean opening = state.getValue(HbmSlidingBlastDoorBlock.OPEN);
         final float elapsedMs = (opening ? progress : 1.0F - progress) * 1200.0F;
-        final float open = Math.max(0.0F, Math.min(MAX_OPEN, doorProgress(elapsedMs, opening) * MAX_OPEN));
-        final float lock = 90.0F * lockProgress(elapsedMs, opening);
-        final Minecraft minecraft = Minecraft.getInstance();
 
-        if (CustomDoorBreakingOverlay.shouldRenderNormalDuringVanillaBreakingPass(minecraft, buffer, blockEntity.getBlockPos())) {
-            renderModel(poseStack, minecraft.renderBuffers().bufferSource(), packedLight, packedOverlay, facing, open, lock, skinIndexForRender(state, blockEntity));
-            return;
-        }
-
-        renderModel(poseStack, buffer, packedLight, packedOverlay, facing, open, lock, skinIndexForRender(state, blockEntity));
+        renderState.state = state;
+        renderState.facing = state.getValue(HbmSlidingBlastDoorBlock.FACING);
+        renderState.open = Math.max(0.0F, Math.min(MAX_OPEN, doorProgress(elapsedMs, opening) * MAX_OPEN));
+        renderState.lock = 90.0F * lockProgress(elapsedMs, opening);
+        renderState.skinIndex = skinIndexForRender(state, be);
+        renderState.packedLight = renderState.lightCoords;
     }
 
-    public static void renderItem(@NotNull final PoseStack poseStack,
-                                  @NotNull final MultiBufferSource buffer,
+    @Override
+    public void submit(@NotNull final SlidingBlastDoorRenderState renderState,
+                       @NotNull final PoseStack poseStack,
+                       @NotNull final SubmitNodeCollector collector,
+                       @NotNull final CameraRenderState cameraState) {
+        if (renderState.state == null || renderState.facing == null) return;
+        submitModel(poseStack, collector, renderState.packedLight, 0, renderState.facing,
+                renderState.open, renderState.lock, renderState.skinIndex);
+    }
+
+    public static void submitItem(@NotNull final PoseStack poseStack,
+                                  @NotNull final SubmitNodeCollector collector,
                                   final int packedLight,
                                   final int packedOverlay,
                                   final int skinIndex) {
@@ -90,41 +122,52 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
         poseStack.translate(0.5F, 0.0F, 0.5F);
         poseStack.scale(0.31F, 0.31F, 0.31F);
         poseStack.translate(-0.5F, 0.0F, -0.5F);
-        renderModel(poseStack, buffer, packedLight, packedOverlay, Direction.SOUTH, 0.0F, 0.0F, skinIndex);
+        submitModel(poseStack, collector, packedLight, packedOverlay, Direction.SOUTH, 0.0F, 0.0F, skinIndex);
         poseStack.popPose();
     }
 
     private static int skinIndexForRender(@NotNull final BlockState state,
-                                          @NotNull final HbmSlidingBlastDoorBlockEntity blockEntity) {
-        final int entitySkin = blockEntity.getSkinIndex();
+                                          @NotNull final HbmSlidingBlastDoorBlockEntity be) {
+        final int entitySkin = be.getSkinIndex();
         if (!state.hasProperty(HbmSlidingBlastDoorBlock.SKIN)) return entitySkin;
         final int stateSkin = state.getValue(HbmSlidingBlastDoorBlock.SKIN);
         return stateSkin != 0 || entitySkin == 0 ? stateSkin : entitySkin;
     }
 
-    private static void renderModel(@NotNull final PoseStack poseStack,
-                                    @NotNull final MultiBufferSource buffer,
+    @SuppressWarnings("resource")
+    private static void submitModel(@NotNull final PoseStack poseStack,
+                                    @NotNull final SubmitNodeCollector collector,
                                     final int packedLight,
                                     final int packedOverlay,
                                     @NotNull final Direction facing,
                                     final float open,
                                     final float lock,
                                     final int skinIndex) {
-        final ResourceLocation texture = TEXTURES[Math.floorMod(skinIndex, TEXTURES.length)];
-        final VertexConsumer vertexConsumer = buffer.getBuffer(RenderType.entityCutoutNoCull(texture));
+        final TextureAtlasSprite sprite = spriteFor(skinIndex);
 
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(yawFor(facing)));
+        poseStack.rotateDegrees(Axis.YP, yawFor(facing));
 
-        final PoseStack.Pose pose = poseStack.last();
-        MODEL.frame.render(pose, vertexConsumer, packedLight, packedOverlay);
-        MODEL.leftDoor.renderOffsetClippedZ(pose, vertexConsumer, packedLight, packedOverlay, open, CLIP_MIN_Z, CLIP_MAX_Z);
-        MODEL.rightLock.renderLockClippedZ(pose, vertexConsumer, packedLight, packedOverlay, open, 90.0F + lock, LOCK_PIVOT_Y, CLIP_MIN_Z, CLIP_MAX_Z);
-        MODEL.rightDoor.renderOffsetClippedZ(pose, vertexConsumer, packedLight, packedOverlay, -open, CLIP_MIN_Z, CLIP_MAX_Z);
-        MODEL.leftLock.renderLockClippedZ(pose, vertexConsumer, packedLight, packedOverlay, -open, 90.0F + lock, LOCK_PIVOT_Y, CLIP_MIN_Z, CLIP_MAX_Z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.frame.render(pose, vertexConsumer, sprite, packedLight, packedOverlay));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.leftDoor.renderOffsetClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, open, CLIP_MIN_Z, CLIP_MAX_Z));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.rightLock.renderLockClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, open, 90.0F + lock, LOCK_PIVOT_Y, CLIP_MIN_Z, CLIP_MAX_Z));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.rightDoor.renderOffsetClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, -open, CLIP_MIN_Z, CLIP_MAX_Z));
+        collector.submitCustomGeometry(poseStack, RenderTypes.cutoutMovingBlock(), (pose, vertexConsumer) ->
+                MODEL.leftLock.renderLockClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, -open, 90.0F + lock, LOCK_PIVOT_Y, CLIP_MIN_Z, CLIP_MAX_Z));
 
         poseStack.popPose();
+    }
+
+    private static TextureAtlasSprite spriteFor(final int skinIndex) {
+        return Minecraft.getInstance()
+                .getAtlasManager()
+                .getAtlasOrThrow(BLOCK_ATLAS_ID)
+                .getSprite(TEXTURES[Math.floorMod(skinIndex, TEXTURES.length)]);
     }
 
     private static float doorProgress(final float elapsedMs, final boolean opening) {
@@ -292,6 +335,7 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
             final int parsed = Integer.parseInt(value);
             return parsed < 0 ? size + parsed : parsed - 1;
         }
+
     }
 
     private record ObjGroup(List<ObjFace> faces) {
@@ -306,29 +350,32 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
 
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay) {
             for (ObjFace face : faces) {
-                face.render(pose, vertexConsumer, packedLight, packedOverlay);
+                face.render(pose, vertexConsumer, sprite, packedLight, packedOverlay);
             }
         }
 
         @SuppressWarnings("SameParameterValue")
         private void renderOffsetClippedZ(final PoseStack.Pose pose,
                                           final VertexConsumer vertexConsumer,
+                                          @Nullable final TextureAtlasSprite sprite,
                                           final int packedLight,
                                           final int packedOverlay,
                                           final float offsetZ,
                                           final float minZ,
                                           final float maxZ) {
             for (ObjFace face : faces) {
-                face.renderOffsetClippedZ(pose, vertexConsumer, packedLight, packedOverlay, offsetZ, minZ, maxZ);
+                face.renderOffsetClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, offsetZ, minZ, maxZ);
             }
         }
 
         @SuppressWarnings("SameParameterValue")
         private void renderLockClippedZ(final PoseStack.Pose pose,
                                         final VertexConsumer vertexConsumer,
+                                        @Nullable final TextureAtlasSprite sprite,
                                         final int packedLight,
                                         final int packedOverlay,
                                         final float offsetZ,
@@ -337,7 +384,7 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
                                         final float minZ,
                                         final float maxZ) {
             for (ObjFace face : faces) {
-                face.renderLockClippedZ(pose, vertexConsumer, packedLight, packedOverlay, offsetZ, angleDegrees, pivotY, minZ, maxZ);
+                face.renderLockClippedZ(pose, vertexConsumer, sprite, packedLight, packedOverlay, offsetZ, angleDegrees, pivotY, minZ, maxZ);
             }
         }
     }
@@ -346,13 +393,15 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
 
         private void render(final PoseStack.Pose pose,
                             final VertexConsumer vertexConsumer,
+                            @Nullable final TextureAtlasSprite sprite,
                             final int packedLight,
                             final int packedOverlay) {
-            emitPolygon(List.of(vertices), pose, vertexConsumer, packedLight, packedOverlay);
+            emitPolygon(List.of(vertices), pose, vertexConsumer, sprite, packedLight, packedOverlay);
         }
 
         private void renderOffsetClippedZ(final PoseStack.Pose pose,
                                           final VertexConsumer vertexConsumer,
+                                          @Nullable final TextureAtlasSprite sprite,
                                           final int packedLight,
                                           final int packedOverlay,
                                           final float offsetZ,
@@ -360,11 +409,12 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
                                           final float maxZ) {
             final List<ObjVertex> transformed = new ArrayList<>(vertices.length);
             for (ObjVertex vertex : vertices) transformed.add(vertex.offsetZ(offsetZ));
-            emitClipped(transformed, pose, vertexConsumer, packedLight, packedOverlay, minZ, maxZ);
+            emitClipped(transformed, pose, vertexConsumer, sprite, packedLight, packedOverlay, minZ, maxZ);
         }
 
         private void renderLockClippedZ(final PoseStack.Pose pose,
                                         final VertexConsumer vertexConsumer,
+                                        @Nullable final TextureAtlasSprite sprite,
                                         final int packedLight,
                                         final int packedOverlay,
                                         final float offsetZ,
@@ -379,19 +429,20 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
             for (ObjVertex vertex : vertices) {
                 transformed.add(vertex.rotateXAndOffsetZ(sin, cos, pivotY, offsetZ));
             }
-            emitClipped(transformed, pose, vertexConsumer, packedLight, packedOverlay, minZ, maxZ);
+            emitClipped(transformed, pose, vertexConsumer, sprite, packedLight, packedOverlay, minZ, maxZ);
         }
 
         private static void emitClipped(List<ObjVertex> vertices,
                                         final PoseStack.Pose pose,
                                         final VertexConsumer vertexConsumer,
+                                        @Nullable final TextureAtlasSprite sprite,
                                         final int packedLight,
                                         final int packedOverlay,
                                         final float minZ,
                                         final float maxZ) {
             vertices = clipZ(vertices, minZ, true);
             vertices = clipZ(vertices, maxZ, false);
-            emitPolygon(vertices, pose, vertexConsumer, packedLight, packedOverlay);
+            emitPolygon(vertices, pose, vertexConsumer, sprite, packedLight, packedOverlay);
         }
 
         private static List<ObjVertex> clipZ(final List<ObjVertex> input,
@@ -400,7 +451,7 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
             if (input.isEmpty()) return input;
 
             final List<ObjVertex> output = new ArrayList<>(input.size() + 1);
-            ObjVertex previous = input.get(input.size() - 1);
+            ObjVertex previous = input.getLast();
             boolean previousInside = keepGreater ? previous.z >= bound : previous.z <= bound;
 
             for (ObjVertex current : input) {
@@ -421,42 +472,69 @@ public class HbmSlidingBlastDoorBlockEntityRenderer implements BlockEntityRender
         private static void emitPolygon(final List<ObjVertex> vertices,
                                         final PoseStack.Pose pose,
                                         final VertexConsumer vertexConsumer,
+                                        @Nullable final TextureAtlasSprite sprite,
                                         final int packedLight,
                                         final int packedOverlay) {
             if (vertices.size() < 3) return;
 
             if (vertices.size() == 4) {
                 for (ObjVertex vertex : vertices) {
-                    emit(vertex, pose, vertexConsumer, packedLight, packedOverlay);
+                    emit(vertex, pose, vertexConsumer, sprite, packedLight, packedOverlay);
                 }
                 return;
             }
 
-            final ObjVertex first = vertices.get(0);
+            final ObjVertex first = vertices.getFirst();
             for (int i = 1; i < vertices.size() - 1; i++) {
                 final ObjVertex second = vertices.get(i);
                 final ObjVertex third = vertices.get(i + 1);
-                emit(first, pose, vertexConsumer, packedLight, packedOverlay);
-                emit(second, pose, vertexConsumer, packedLight, packedOverlay);
-                emit(third, pose, vertexConsumer, packedLight, packedOverlay);
-                emit(third, pose, vertexConsumer, packedLight, packedOverlay);
+                emit(first, pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(second, pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(third, pose, vertexConsumer, sprite, packedLight, packedOverlay);
+                emit(third, pose, vertexConsumer, sprite, packedLight, packedOverlay);
             }
         }
 
         private static void emit(final ObjVertex vertex,
                                  final PoseStack.Pose pose,
                                  final VertexConsumer vertexConsumer,
+                                 @Nullable final TextureAtlasSprite sprite,
                                  final int packedLight,
                                  final int packedOverlay) {
             final Matrix4f poseMatrix = pose.pose();
-            final Matrix3f normalMatrix = pose.normal();
-            vertexConsumer.vertex(poseMatrix, vertex.x, vertex.y, vertex.z)
-                    .color(255, 255, 255, 255)
-                    .uv(vertex.u, vertex.v)
-                    .overlayCoords(packedOverlay)
-                    .uv2(packedLight)
-                    .normal(normalMatrix, vertex.nx, vertex.ny, vertex.nz)
-                    .endVertex();
+            vertexConsumer.addVertex(poseMatrix, vertex.x, vertex.y, vertex.z)
+                    .setColor(255, 255, 255, 255)
+                    .setUv(mappedU(sprite, vertex.u), mappedV(sprite, vertex.v))
+                    .setOverlay(packedOverlay)
+                    .setUv2(packedLight & 0xFFFF, packedLight >> 16)
+                    .setNormal(pose, vertex.nx, vertex.ny, vertex.nz);
+        }
+    }
+
+
+    private static float mappedU(@Nullable final TextureAtlasSprite sprite, final float u) {
+        return sprite == null ? u : sprite.getU0() + ((sprite.getU1() - sprite.getU0()) * u);
+    }
+
+    private static float mappedV(@Nullable final TextureAtlasSprite sprite, final float v) {
+        return sprite == null ? v : sprite.getV0() + ((sprite.getV1() - sprite.getV0()) * v);
+    }
+
+    public static final class SlidingBlastDoorRenderState extends BlockEntityRenderState {
+        private BlockState state;
+        private Direction facing;
+        private float open;
+        private float lock;
+        private int skinIndex;
+        private int packedLight;
+
+        private void clear() {
+            state = null;
+            facing = null;
+            open = 0.0F;
+            lock = 0.0F;
+            skinIndex = 0;
+            packedLight = 0;
         }
     }
 

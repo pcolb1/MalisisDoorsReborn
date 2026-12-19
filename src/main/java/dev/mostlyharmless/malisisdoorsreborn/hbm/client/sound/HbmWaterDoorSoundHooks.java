@@ -72,7 +72,7 @@ public final class HbmWaterDoorSoundHooks {
                                     @NotNull final BlockPos pos,
                                     @NotNull final SoundEvent soundEvent) {
         minecraft.getSoundManager().play(new SimpleSoundInstance(
-                soundEvent.getLocation(),
+                soundEvent.location(),
                 SoundSource.BLOCKS,
                 2.0F,
                 1.0F,

@@ -1,31 +1,37 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.network;
 
+import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.client.sound.HbmWaterDoorSoundHooks;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import org.jetbrains.annotations.NotNull;
 
-import java.util.function.Supplier;
+public record ClientboundHbmWaterDoorSoundPacket(BlockPos pos, byte action) implements CustomPacketPayload {
 
-public record ClientboundHbmWaterDoorSoundPacket(BlockPos pos, byte action) {
+    public static final Type<ClientboundHbmWaterDoorSoundPacket> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "hbm_water_door_sound"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundHbmWaterDoorSoundPacket> STREAM_CODEC = new StreamCodec<>() {
+        @Override
+        public @NotNull ClientboundHbmWaterDoorSoundPacket decode(@NotNull final RegistryFriendlyByteBuf buffer) {
+            return new ClientboundHbmWaterDoorSoundPacket(buffer.readBlockPos(), buffer.readByte());
+        }
 
-    public static void encode(final ClientboundHbmWaterDoorSoundPacket packet,
-                              final FriendlyByteBuf buffer) {
-        buffer.writeBlockPos(packet.pos);
-        buffer.writeByte(packet.action);
+        @Override
+        public void encode(@NotNull final RegistryFriendlyByteBuf buffer, @NotNull final ClientboundHbmWaterDoorSoundPacket packet) {
+            buffer.writeBlockPos(packet.pos);
+            buffer.writeByte(packet.action);
+        }
+    };
+
+    @Override
+    public @NotNull Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
-    public static ClientboundHbmWaterDoorSoundPacket decode(final FriendlyByteBuf buffer) {
-        return new ClientboundHbmWaterDoorSoundPacket(buffer.readBlockPos(), buffer.readByte());
-    }
-
-    public static void handle(final ClientboundHbmWaterDoorSoundPacket packet,
-                              final Supplier<NetworkEvent.Context> contextSupplier) {
-        final NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                HbmWaterDoorSoundHooks.handleWaterDoorSound(packet.pos, packet.action)));
-        context.setPacketHandled(true);
+    public static void handle(final ClientboundHbmWaterDoorSoundPacket packet, final IPayloadContext context) {
+        context.enqueueWork(() -> HbmWaterDoorSoundHooks.handleWaterDoorSound(packet.pos, packet.action));
     }
 }

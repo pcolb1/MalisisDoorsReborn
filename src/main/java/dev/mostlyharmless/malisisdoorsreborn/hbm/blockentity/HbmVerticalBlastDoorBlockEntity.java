@@ -14,8 +14,10 @@ import dev.mostlyharmless.malisisdoorsreborn.registry.MdrBlockEntities;
 import dev.mostlyharmless.malisisdoorsreborn.network.MdrNetwork;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -23,7 +25,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -111,12 +114,12 @@ public class HbmVerticalBlastDoorBlockEntity extends BlockEntity implements Acce
         progressPrev = progress;
     }
 
-    private void loadShared(@NotNull final CompoundTag tag) {
-        autoClose.load(tag);
-        skinIndex = Math.floorMod(tag.getInt("SkinIndex"), HbmVerticalBlastDoorBlockItem.SKIN_COUNT);
-        redstoneMode = tag.contains("RedstoneMode") ? DoorRedstoneMode.fromOrdinal(tag.getInt("RedstoneMode")) : DoorRedstoneMode.DEFAULT;
-        accessLevel = tag.contains("AccessLevel") ? DoorAccessLevel.fromOrdinal(tag.getInt("AccessLevel")) : DoorAccessLevel.DEFAULT;
-        cardLevelMode = DoorAccessHelper.cardLevelModeFromTag(tag, accessLevel);
+    private void loadShared(@NotNull final ValueInput input) {
+        autoClose.load(input);
+        skinIndex = Math.floorMod(input.getIntOr("SkinIndex", 0), HbmVerticalBlastDoorBlockItem.SKIN_COUNT);
+        redstoneMode = DoorRedstoneMode.fromOrdinal(input.getIntOr("RedstoneMode", 0));
+        accessLevel = DoorAccessLevel.fromOrdinal(input.getIntOr("AccessLevel", 0));
+        cardLevelMode = DoorAccessHelper.cardLevelModeFromInput(input, accessLevel);
         skinReconciled = false;
     }
 
@@ -174,7 +177,7 @@ public class HbmVerticalBlastDoorBlockEntity extends BlockEntity implements Acce
     private void reconcileSkinOnce(@NotNull final Level level,
                                    @NotNull final BlockPos pos,
                                    @NotNull final BlockState state) {
-        if (skinReconciled || level.isClientSide) return;
+        if (skinReconciled || level.isClientSide()) return;
         if (!(state.getBlock() instanceof HbmVerticalBlastDoorBlock)) {
             skinReconciled = true;
             return;
@@ -230,47 +233,44 @@ public class HbmVerticalBlastDoorBlockEntity extends BlockEntity implements Acce
     }
 
     @Override
-    protected void saveAdditional(@NotNull final CompoundTag tag) {
-        super.saveAdditional(tag);
-        autoClose.save(tag);
-        tag.putInt("Progress", progress);
-        tag.putBoolean("MovementSound", movementSound);
-        tag.putInt("SkinIndex", skinIndex);
-        tag.putInt("RedstoneMode", redstoneMode.ordinal());
-        tag.putInt("AccessLevel", accessLevel.ordinal());
-        tag.putString(DoorAccessHelper.CARD_LEVEL_MODE_TAG, cardLevelMode.serializedName());
+    protected void saveAdditional(@NotNull final ValueOutput output) {
+        super.saveAdditional(output);
+        autoClose.save(output);
+        output.putInt("Progress", progress);
+        output.putBoolean("MovementSound", movementSound);
+        output.putInt("SkinIndex", skinIndex);
+        output.putInt("RedstoneMode", redstoneMode.ordinal());
+        output.putInt("AccessLevel", accessLevel.ordinal());
+        output.putString(DoorAccessHelper.CARD_LEVEL_MODE_TAG, cardLevelMode.serializedName());
     }
 
     @Override
-    public void load(@NotNull final CompoundTag tag) {
-        super.load(tag);
-        loadShared(tag);
+    protected void loadAdditional(@NotNull final ValueInput input) {
+        super.loadAdditional(input);
+        loadShared(input);
         snapProgressToState(getBlockState());
-        if (tag.contains("Progress")) {
-            progress = Mth.clamp(tag.getInt("Progress"), 0, OPENING_TIME);
-            progressPrev = progress;
-        }
-        movementSound = tag.getBoolean("MovementSound");
+        loadProgress(input);
+        movementSound = input.getBooleanOr("MovementSound", false);
+    }
+
+    private void loadProgress(@NotNull final ValueInput input) {
+        progress = Math.clamp(input.getIntOr("Progress", progress), 0, OPENING_TIME);
+        progressPrev = progress;
     }
 
     @Override
-    public @NotNull CompoundTag getUpdateTag() {
-        return saveWithoutMetadata();
+    public @NotNull CompoundTag getUpdateTag(@NotNull final HolderGetter.Provider registries) {
+        return saveWithoutMetadata(registries);
     }
 
     @Override
-    public @Nullable ClientboundBlockEntityDataPacket getUpdatePacket() {
+    public void handleUpdateTag(@NotNull final ValueInput input) {
+        loadShared(input);
+        loadProgress(input);
+    }
+
+    @Override
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
-    }
-
-    @Override
-    public void onDataPacket(final Connection net, final ClientboundBlockEntityDataPacket pkt) {
-        final CompoundTag tag = pkt.getTag();
-        if (tag != null) loadShared(tag);
-    }
-
-    @Override
-    public @NotNull AABB getRenderBoundingBox() {
-        return new AABB(worldPosition.offset(-1, 0, -1), worldPosition.offset(2, 7, 2));
     }
 }

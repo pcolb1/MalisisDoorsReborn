@@ -65,7 +65,7 @@ public final class HbmFireDoorSoundHooks {
         if (minecraft.level == null) return;
 
         minecraft.getSoundManager().play(new SimpleSoundInstance(
-                MdrSounds.HBM_FIRE_DOOR_STOP.get().getLocation(),
+                MdrSounds.HBM_FIRE_DOOR_STOP.get().location(),
                 SoundSource.BLOCKS,
                 STOP_VOLUME,
                 1.0F,

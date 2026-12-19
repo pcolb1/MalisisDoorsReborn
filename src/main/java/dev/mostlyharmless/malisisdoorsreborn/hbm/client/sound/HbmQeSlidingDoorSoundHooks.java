@@ -63,7 +63,7 @@ public final class HbmQeSlidingDoorSoundHooks {
         minecraft.getSoundManager().play(new SimpleSoundInstance(
                 (state.getValue(HbmQeSlidingDoorBlock.OPEN)
                         ? MdrSounds.HBM_QE_SLIDING_DOOR_OPENED.get()
-                        : MdrSounds.HBM_QE_SLIDING_DOOR_SHUT.get()).getLocation(),
+                        : MdrSounds.HBM_QE_SLIDING_DOOR_SHUT.get()).location(),
                 SoundSource.BLOCKS,
                 2.0F,
                 1.0F,
@@ -89,7 +89,7 @@ public final class HbmQeSlidingDoorSoundHooks {
 
     private static final class HbmQeSlidingDoorMovingSound extends AbstractTickableSoundInstance {
 
-        private static final int MAX_LIFETIME_TICKS = 30;
+        private static final int MAX_LIFETIME_TICKS = 40;
 
         private final BlockPos pos;
         private int lifetimeTicks = 0;

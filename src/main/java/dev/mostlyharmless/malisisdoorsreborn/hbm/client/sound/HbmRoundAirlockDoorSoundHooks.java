@@ -59,7 +59,7 @@ public final class HbmRoundAirlockDoorSoundHooks {
         if (minecraft.level == null) return;
 
         minecraft.getSoundManager().play(new SimpleSoundInstance(
-                MdrSounds.HBM_ROUND_AIRLOCK_DOOR_STOP.get().getLocation(),
+                MdrSounds.HBM_ROUND_AIRLOCK_DOOR_STOP.get().location(),
                 SoundSource.BLOCKS,
                 2.0F,
                 1.0F,
@@ -95,9 +95,11 @@ public final class HbmRoundAirlockDoorSoundHooks {
     private static final class HbmRoundAirlockDoorMovingSound extends AbstractTickableSoundInstance {
 
         private static final int FADE_TICKS = 5;
+        private static final int MAX_LIFETIME_TICKS = 160;
 
         private final BlockPos pos;
         private int fadeTicks = -1;
+        private int lifetimeTicks = 0;
 
         private HbmRoundAirlockDoorMovingSound(@NotNull final BlockPos pos,
                                        @NotNull final SoundEvent soundEvent,
@@ -115,6 +117,8 @@ public final class HbmRoundAirlockDoorSoundHooks {
 
         @Override
         public void tick() {
+            lifetimeTicks++;
+            if (fadeTicks < 0 && lifetimeTicks > MAX_LIFETIME_TICKS) fadeOut();
             if (fadeTicks < 0) return;
 
             fadeTicks--;

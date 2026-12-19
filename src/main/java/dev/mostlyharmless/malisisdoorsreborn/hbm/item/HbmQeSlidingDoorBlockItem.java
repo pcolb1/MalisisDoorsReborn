@@ -4,25 +4,22 @@ import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessHelper;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessLevel;
 import dev.mostlyharmless.malisisdoorsreborn.block.AccessCardReaderCardLevelMode;
-
-import dev.mostlyharmless.malisisdoorsreborn.hbm.client.render.item.HbmQeSlidingDoorItemRenderer;
 import dev.mostlyharmless.malisisdoorsreborn.item.TooltipBlockItem;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
-import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -48,9 +45,9 @@ public class HbmQeSlidingDoorBlockItem extends TooltipBlockItem {
     }
 
     public static int skinIndexFromStack(@NotNull final ItemStack stack) {
-        final CompoundTag tag = stack.getTag();
+        final CompoundTag tag = tagCopy(stack);
         if (tag == null || !tag.contains(SKIN_TAG)) return 0;
-        return Math.floorMod(tag.getInt(SKIN_TAG), SKIN_COUNT);
+        return Math.floorMod(tag.getIntOr(SKIN_TAG, 0), SKIN_COUNT);
     }
 
     public static ItemStack stackWithSkinRedstoneAccess(@NotNull final Item item,
@@ -80,40 +77,44 @@ public class HbmQeSlidingDoorBlockItem extends TooltipBlockItem {
 
     public static ItemStack stackWithSkinPreviewCycle(@NotNull final Item item) {
         final ItemStack stack = new ItemStack(item);
-        stack.getOrCreateTag().putBoolean(SKIN_PREVIEW_CYCLE_TAG, true);
+        final CompoundTag tag = tagCopyOrCreate(stack);
+        tag.putBoolean(SKIN_PREVIEW_CYCLE_TAG, true);
+        writeTag(stack, tag);
         return stack;
     }
 
     public static int skinIndexForRender(@NotNull final ItemStack stack) {
         if (hasSkinPreviewCycle(stack) && SKIN_COUNT > 1) {
-            return (int) ((Util.getMillis() / 1000L) % SKIN_COUNT);
+            return (int) ((System.currentTimeMillis() / 1000L) % SKIN_COUNT);
         }
         return skinIndexFromStack(stack);
     }
 
     private static boolean hasSkinPreviewCycle(@NotNull final ItemStack stack) {
-        final CompoundTag tag = stack.getTag();
-        return tag != null && tag.getBoolean(SKIN_PREVIEW_CYCLE_TAG);
+        final CompoundTag tag = tagCopy(stack);
+        return tag != null && tag.getBooleanOr(SKIN_PREVIEW_CYCLE_TAG, false);
     }
 
     private static void clearSkinPreviewCycle(@NotNull final ItemStack stack) {
-        final CompoundTag tag = stack.getTag();
+        final CompoundTag tag = tagCopy(stack);
         if (tag == null || !tag.contains(SKIN_PREVIEW_CYCLE_TAG)) return;
         tag.remove(SKIN_PREVIEW_CYCLE_TAG);
-        if (tag.isEmpty()) stack.setTag(null);
+        writeTag(stack, tag);
     }
 
     public static void setSkinIndex(@NotNull final ItemStack stack, final int skinIndex) {
         final int normalisedSkin = Math.floorMod(skinIndex, SKIN_COUNT);
         if (normalisedSkin == 0) {
-            final CompoundTag tag = stack.getTag();
+            final CompoundTag tag = tagCopy(stack);
             if (tag != null) {
                 tag.remove(SKIN_TAG);
-                if (tag.isEmpty()) stack.setTag(null);
+                writeTag(stack, tag);
             }
             return;
         }
-        stack.getOrCreateTag().putInt(SKIN_TAG, normalisedSkin);
+        final CompoundTag tag = tagCopyOrCreate(stack);
+        tag.putInt(SKIN_TAG, normalisedSkin);
+        writeTag(stack, tag);
     }
 
     public static Component skinName(final int skinIndex) {
@@ -121,22 +122,24 @@ public class HbmQeSlidingDoorBlockItem extends TooltipBlockItem {
     }
 
     public static DoorRedstoneMode redstoneModeFromStack(@NotNull final ItemStack stack) {
-        final CompoundTag tag = stack.getTag();
+        final CompoundTag tag = tagCopy(stack);
         if (tag == null || !tag.contains(REDSTONE_MODE_TAG)) return DoorRedstoneMode.DEFAULT;
-        return DoorRedstoneMode.fromOrdinal(tag.getInt(REDSTONE_MODE_TAG));
+        return DoorRedstoneMode.fromOrdinal(tag.getIntOr(REDSTONE_MODE_TAG, 0));
     }
 
     public static void setRedstoneMode(@NotNull final ItemStack stack,
                                        @NotNull final DoorRedstoneMode redstoneMode) {
         if (redstoneMode == DoorRedstoneMode.DEFAULT) {
-            final CompoundTag tag = stack.getTag();
+            final CompoundTag tag = tagCopy(stack);
             if (tag != null) {
                 tag.remove(REDSTONE_MODE_TAG);
-                if (tag.isEmpty()) stack.setTag(null);
+                writeTag(stack, tag);
             }
             return;
         }
-        stack.getOrCreateTag().putInt(REDSTONE_MODE_TAG, redstoneMode.ordinal());
+        final CompoundTag tag = tagCopyOrCreate(stack);
+        tag.putInt(REDSTONE_MODE_TAG, redstoneMode.ordinal());
+        writeTag(stack, tag);
     }
 
     public static Component redstoneModeName(@NotNull final DoorRedstoneMode redstoneMode) {
@@ -147,51 +150,48 @@ public class HbmQeSlidingDoorBlockItem extends TooltipBlockItem {
         return DoorAccessHelper.accessLevelFromStack(stack);
     }
 
-    public static void setAccessLevel(@NotNull final ItemStack stack,
-                                      @NotNull final DoorAccessLevel accessLevel) {
-        DoorAccessHelper.setAccessLevel(stack, accessLevel);
+    private static CompoundTag tagCopy(@NotNull final ItemStack stack) {
+        final CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        return data == null ? null : data.copyTag();
     }
+
+    private static CompoundTag tagCopyOrCreate(@NotNull final ItemStack stack) {
+        final CompoundTag tag = tagCopy(stack);
+        return tag == null ? new CompoundTag() : tag;
+    }
+
+    private static void writeTag(@NotNull final ItemStack stack,
+                                 @NotNull final CompoundTag tag) {
+        if (tag.isEmpty()) {
+            stack.remove(DataComponents.CUSTOM_DATA);
+        } else {
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        }
+    }
+
+
 
     @Override
     public void inventoryTick(@NotNull final ItemStack stack,
-                              @NotNull final Level level,
+                              @NotNull final ServerLevel level,
                               @NotNull final Entity entity,
-                              final int slotId,
-                              final boolean isSelected) {
+                              @Nullable final EquipmentSlot slot) {
         clearSkinPreviewCycle(stack);
-        super.inventoryTick(stack, level, entity, slotId, isSelected);
+        super.inventoryTick(stack, level, entity, slot);
     }
 
     @Override
-    protected void appendDoorProperties(@NotNull final ItemStack stack, @NotNull final List<Component> tooltip) {
-        super.appendDoorProperties(stack, tooltip);
+    protected void appendDoorProperties(@NotNull final ItemStack stack, @NotNull final Consumer<Component> consumer) {
+        super.appendDoorProperties(stack, consumer);
         final DoorAccessLevel accessLevel = accessLevelFromStack(stack);
         final MutableComponent redstoneTooltip = Component.translatable("tooltip.malisisdoorsreborn.label.redstone", redstoneModeName(redstoneModeFromStack(stack))).withStyle(ChatFormatting.WHITE);
         if (accessLevel != DoorAccessLevel.DEFAULT) {
             redstoneTooltip.append(Component.literal(" ")).append(Component.translatable("tooltip.malisisdoorsreborn.tooltip_suffix.overridden").withStyle(ChatFormatting.YELLOW));
         }
 
-        tooltip.add(Component.translatable("tooltip.malisisdoorsreborn.label.skin", skinName(skinIndexFromStack(stack))).withStyle(ChatFormatting.WHITE));
-        tooltip.add(redstoneTooltip);
-        DoorAccessHelper.appendAccessTooltip(tooltip, stack);
+        consumer.accept(Component.translatable("tooltip.malisisdoorsreborn.label.skin", skinName(skinIndexFromStack(stack))).withStyle(ChatFormatting.WHITE));
+        consumer.accept(redstoneTooltip);
+        DoorAccessHelper.appendAccessTooltip(consumer, stack);
     }
 
-    @Override
-    public void initializeClient(@NotNull final Consumer<IClientItemExtensions> consumer) {
-        consumer.accept(new IClientItemExtensions() {
-            private HbmQeSlidingDoorItemRenderer renderer;
-
-            @Override
-            public @NotNull BlockEntityWithoutLevelRenderer getCustomRenderer() {
-                if (renderer == null) {
-                    final Minecraft minecraft = Minecraft.getInstance();
-                    renderer = new HbmQeSlidingDoorItemRenderer(
-                            minecraft.getBlockEntityRenderDispatcher(),
-                            minecraft.getEntityModels()
-                    );
-                }
-                return renderer;
-            }
-        });
-    }
 }

@@ -1,38 +1,58 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.client.render.item;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.serialization.MapCodec;
+import dev.mostlyharmless.malisisdoorsreborn.core.MdrDefaults;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.client.render.HbmWaterDoorBlockEntityRenderer;
 import dev.mostlyharmless.malisisdoorsreborn.hbm.item.HbmWaterDoorBlockItem;
-import net.minecraft.client.model.geom.EntityModelSet;
-import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
-import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.special.SpecialModelRenderer;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
-public class HbmWaterDoorItemRenderer extends BlockEntityWithoutLevelRenderer {
+import java.util.function.Consumer;
 
-    public HbmWaterDoorItemRenderer(final BlockEntityRenderDispatcher dispatcher,
-                                   final EntityModelSet modelSet) {
-        super(dispatcher, modelSet);
+public class HbmWaterDoorItemRenderer implements SpecialModelRenderer<Integer> {
+
+    public static final Identifier TYPE = Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "hbm_water_door");
+
+    @Override
+    public @Nullable Integer extractArgument(@NotNull final ItemStack stack) {
+        return HbmWaterDoorBlockItem.skinIndexForRender(stack);
     }
 
     @Override
-    public void renderByItem(@NotNull final ItemStack stack,
-                             @NotNull final ItemDisplayContext displayContext,
-                             @NotNull final PoseStack poseStack,
-                             @NotNull final MultiBufferSource buffer,
-                             final int packedLight,
-                             final int packedOverlay) {
-        if (stack.isEmpty()) return;
+    public void submit(@Nullable final Integer skinIndex,
+                       @NotNull final PoseStack poseStack,
+                       @NotNull final SubmitNodeCollector collector,
+                       final int packedLight,
+                       final int packedOverlay,
+                       final boolean hasFoil,
+                       final int outlineColor) {
+        HbmWaterDoorBlockEntityRenderer.submitItem(poseStack, collector, packedLight, packedOverlay, skinIndex == null ? 0 : skinIndex);
+    }
 
-        HbmWaterDoorBlockEntityRenderer.renderItem(
-                poseStack,
-                buffer,
-                packedLight,
-                packedOverlay,
-                HbmWaterDoorBlockItem.skinIndexForRender(stack)
-        );
+    @Override
+    public void getExtents(@NotNull final Consumer<Vector3fc> consumer) {
+        consumer.accept(new Vector3f(-1.0F, 0.0F, 0.25F));
+        consumer.accept(new Vector3f(2.0F, 3.0F, 0.75F));
+    }
+
+    public record Unbaked() implements SpecialModelRenderer.Unbaked<Integer> {
+        public static final MapCodec<Unbaked> MAP_CODEC = MapCodec.unit(new Unbaked());
+
+        @Override
+        public @NotNull MapCodec<Unbaked> type() {
+            return MAP_CODEC;
+        }
+
+        @Override
+        public @NotNull SpecialModelRenderer<Integer> bake(@NotNull final SpecialModelRenderer.BakingContext context) {
+            return new HbmWaterDoorItemRenderer();
+        }
     }
 }

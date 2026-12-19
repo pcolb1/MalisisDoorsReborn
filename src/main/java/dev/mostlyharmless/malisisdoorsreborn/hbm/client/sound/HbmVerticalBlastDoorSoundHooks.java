@@ -11,16 +11,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
 
-@Mod.EventBusSubscriber(modid = MdrDefaults.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@EventBusSubscriber(modid = MdrDefaults.MOD_ID, value = Dist.CLIENT)
 public final class HbmVerticalBlastDoorSoundHooks {
 
     private static final Map<BlockPos, HbmVerticalBlastDoorMovingSound> MOVE_SOUNDS = new HashMap<>();
@@ -78,7 +78,7 @@ public final class HbmVerticalBlastDoorSoundHooks {
                                     final float volume,
                                     final float pitch) {
         minecraft.getSoundManager().play(new SimpleSoundInstance(
-                soundEvent.getLocation(),
+                soundEvent.location(),
                 SoundSource.BLOCKS,
                 volume,
                 pitch,
