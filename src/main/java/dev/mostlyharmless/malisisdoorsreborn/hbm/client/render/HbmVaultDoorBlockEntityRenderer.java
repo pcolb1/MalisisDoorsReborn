@@ -37,6 +37,8 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_4.png"),
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_4.png"),
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
+            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
+            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png"),
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/vault_door_s.png")
     };
     private static final ResourceLocation[] LABEL_TEXTURES = {
@@ -46,7 +48,9 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_81.png"),
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_111.png"),
             ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_2.png"),
-            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_99.png")
+            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_99.png"),
+            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_17.png"),
+            ResourceLocation.parse(MdrDefaults.MOD_ID + ":textures/models/pheodoors/vault/label_18.png")
     };
     private static final ObjModel MODEL = ObjModel.load("assets/malisisdoorsreborn/models/pheodoors/vault_door.obj");
     private static final float MAX_SLIDE = 5.0F;

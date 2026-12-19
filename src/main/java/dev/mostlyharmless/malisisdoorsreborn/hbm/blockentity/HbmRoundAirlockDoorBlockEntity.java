@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity;
 
+import dev.mostlyharmless.malisisdoorsreborn.common.AutoCloseDoor;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomSkinnedDoorHelper;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessControlledDoor;
@@ -24,7 +26,14 @@ import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class HbmRoundAirlockDoorBlockEntity extends BlockEntity implements AccessControlledDoor {
+public class HbmRoundAirlockDoorBlockEntity extends BlockEntity implements AccessControlledDoor, AutoCloseDoor {
+
+    private final DoorAutoClose autoClose = new DoorAutoClose();
+
+    @Override
+    public @NotNull DoorAutoClose autoClose() {
+        return autoClose;
+    }
 
     private static final int OPENING_TIME = 120;
 
@@ -68,6 +77,10 @@ public class HbmRoundAirlockDoorBlockEntity extends BlockEntity implements Acces
                 MdrNetwork.sendHbmRoundAirlockDoorSound(serverLevel, pos, false);
             }
         }
+        if (be.autoClose.ready(be, level, open, !be.isMoving(true))
+                && state.getBlock() instanceof final HbmRoundAirlockDoorBlock doorBlock) {
+            doorBlock.closeAutomatically(level, pos);
+        }
     }
 
     public boolean isMoving(final boolean open) {
@@ -85,6 +98,7 @@ public class HbmRoundAirlockDoorBlockEntity extends BlockEntity implements Acces
     }
 
     private void loadShared(@NotNull final CompoundTag tag) {
+        autoClose.load(tag);
         skinIndex = Math.floorMod(tag.getInt("SkinIndex"), 3);
         redstoneMode = tag.contains("RedstoneMode") ? DoorRedstoneMode.fromOrdinal(tag.getInt("RedstoneMode")) : DoorRedstoneMode.DEFAULT;
         accessLevel = tag.contains("AccessLevel") ? DoorAccessLevel.fromOrdinal(tag.getInt("AccessLevel")) : DoorAccessLevel.DEFAULT;
@@ -216,6 +230,7 @@ public class HbmRoundAirlockDoorBlockEntity extends BlockEntity implements Acces
     @Override
     protected void saveAdditional(@NotNull final CompoundTag tag) {
         super.saveAdditional(tag);
+        autoClose.save(tag);
         tag.putInt("SkinIndex", skinIndex);
         tag.putInt("RedstoneMode", redstoneMode.ordinal());
         tag.putInt("AccessLevel", accessLevel.ordinal());

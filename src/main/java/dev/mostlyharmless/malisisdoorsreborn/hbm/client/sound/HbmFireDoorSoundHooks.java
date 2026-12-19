@@ -18,6 +18,10 @@ public final class HbmFireDoorSoundHooks {
     private static final Map<BlockPos, HbmFireDoorMovingSound> MOVE_SOUNDS = new HashMap<>();
     private static final Map<BlockPos, HbmFireDoorMovingSound> ALARM_SOUNDS = new HashMap<>();
 
+    private static final float MOVE_VOLUME = 0.65F;
+    private static final float ALARM_VOLUME = 0.35F;
+    private static final float STOP_VOLUME = 0.75F;
+
     private HbmFireDoorSoundHooks() {
     }
 
@@ -34,11 +38,10 @@ public final class HbmFireDoorSoundHooks {
         if (minecraft.level == null) return;
 
         final BlockPos immutablePos = pos.immutable();
-        startLoop(minecraft, MOVE_SOUNDS, immutablePos, MdrSounds.HBM_FIRE_DOOR_MOVE.get(), 2.0F);
-        startLoop(minecraft, ALARM_SOUNDS, immutablePos, MdrSounds.HBM_FIRE_DOOR_ALARM.get(), 2.0F);
+        startLoop(minecraft, MOVE_SOUNDS, immutablePos, MdrSounds.HBM_FIRE_DOOR_MOVE.get(), MOVE_VOLUME);
+        startLoop(minecraft, ALARM_SOUNDS, immutablePos, MdrSounds.HBM_FIRE_DOOR_ALARM.get(), ALARM_VOLUME);
     }
 
-    @SuppressWarnings("SameParameterValue")
     private static void startLoop(@NotNull final Minecraft minecraft,
                                   @NotNull final Map<BlockPos, HbmFireDoorMovingSound> sounds,
                                   @NotNull final BlockPos pos,
@@ -64,7 +67,7 @@ public final class HbmFireDoorSoundHooks {
         minecraft.getSoundManager().play(new SimpleSoundInstance(
                 MdrSounds.HBM_FIRE_DOOR_STOP.get().getLocation(),
                 SoundSource.BLOCKS,
-                2.0F,
+                STOP_VOLUME,
                 1.0F,
                 RandomSource.create(),
                 false,
@@ -99,6 +102,7 @@ public final class HbmFireDoorSoundHooks {
         private static final int MAX_LIFETIME_TICKS = 220;
 
         private final BlockPos pos;
+        private final float initialVolume;
         private int fadeTicks = -1;
         private int lifetimeTicks = 0;
 
@@ -107,6 +111,7 @@ public final class HbmFireDoorSoundHooks {
                                        final float volume) {
             super(soundEvent, SoundSource.BLOCKS, RandomSource.create());
             this.pos = pos;
+            this.initialVolume = volume;
             this.x = pos.getX() + 0.5D;
             this.y = pos.getY() + 0.5D;
             this.z = pos.getZ() + 0.5D;
@@ -131,7 +136,7 @@ public final class HbmFireDoorSoundHooks {
                 return;
             }
 
-            volume = Math.max(0.0F, Math.min(2.0F, 2.0F * fadeTicks / (float) FADE_TICKS));
+            volume = Math.max(0.0F, initialVolume * fadeTicks / (float) FADE_TICKS);
         }
 
         private void fadeOut() {

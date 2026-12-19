@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity;
 
+import dev.mostlyharmless.malisisdoorsreborn.common.AutoCloseDoor;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessControlledDoor;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessHelper;
@@ -22,7 +24,14 @@ import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements AccessControlledDoor {
+public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements AccessControlledDoor, AutoCloseDoor {
+
+    private final DoorAutoClose autoClose = new DoorAutoClose();
+
+    @Override
+    public @NotNull DoorAutoClose autoClose() {
+        return autoClose;
+    }
 
     private static final int OPENING_TIME = 20;
 
@@ -60,6 +69,10 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
         if (previous != target && be.progress == target && state.getBlock() instanceof final HbmSlidingSealDoorBlock doorBlock) {
             doorBlock.playStopSound(level, pos);
         }
+        if (be.autoClose.ready(be, level, open, !be.isMoving(true))
+                && state.getBlock() instanceof final HbmSlidingSealDoorBlock doorBlock) {
+            doorBlock.closeAutomatically(level, pos);
+        }
     }
 
     public boolean isMoving(final boolean open) {
@@ -77,6 +90,7 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
     }
 
     private void loadShared(@NotNull final CompoundTag tag) {
+        autoClose.load(tag);
         skinIndex = Math.floorMod(tag.getInt("SkinIndex"), HbmSlidingSealDoorBlockItem.SKIN_COUNT);
         redstoneMode = tag.contains("RedstoneMode") ? DoorRedstoneMode.fromOrdinal(tag.getInt("RedstoneMode")) : DoorRedstoneMode.DEFAULT;
         accessLevel = tag.contains("AccessLevel") ? DoorAccessLevel.fromOrdinal(tag.getInt("AccessLevel")) : DoorAccessLevel.DEFAULT;
@@ -172,6 +186,7 @@ public class HbmSlidingSealDoorBlockEntity extends BlockEntity implements Access
     @Override
     protected void saveAdditional(@NotNull final CompoundTag tag) {
         super.saveAdditional(tag);
+        autoClose.save(tag);
         tag.putInt("SkinIndex", skinIndex);
         tag.putInt("RedstoneMode", redstoneMode.ordinal());
         tag.putInt("AccessLevel", accessLevel.ordinal());

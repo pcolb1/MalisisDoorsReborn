@@ -16,7 +16,6 @@ import net.minecraft.world.entity.Entity;
 import dev.mostlyharmless.malisisdoorsreborn.item.TooltipBlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
@@ -156,11 +155,8 @@ public class HbmSlidingBlastDoorBlockItem extends TooltipBlockItem {
     }
 
     @Override
-    public void appendHoverText(@NotNull final ItemStack stack,
-                                final Level level,
-                                @NotNull final List<Component> tooltip,
-                                @NotNull final TooltipFlag flag) {
-        super.appendHoverText(stack, level, tooltip, flag);
+    protected void appendDoorProperties(@NotNull final ItemStack stack, @NotNull final List<Component> tooltip) {
+        super.appendDoorProperties(stack, tooltip);
         final DoorAccessLevel accessLevel = accessLevelFromStack(stack);
         final MutableComponent redstoneTooltip = Component.translatable(
                 "tooltip.malisisdoorsreborn.label.redstone",
