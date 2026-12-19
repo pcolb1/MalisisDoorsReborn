@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity;
 
+import dev.mostlyharmless.malisisdoorsreborn.common.AutoCloseDoor;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessControlledDoor;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessHelper;
 import dev.mostlyharmless.malisisdoorsreborn.access.DoorAccessLevel;
@@ -28,7 +30,14 @@ import net.minecraft.world.level.storage.ValueOutput;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessControlledDoor {
+public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessControlledDoor, AutoCloseDoor {
+
+    private final DoorAutoClose autoClose = new DoorAutoClose();
+
+    @Override
+    public @NotNull DoorAutoClose autoClose() {
+        return autoClose;
+    }
 
     private static final int OPENING_TIME = 60;
     private static final int SWING_END_TICK = OPENING_TIME / 2;
@@ -68,6 +77,10 @@ public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessContro
                                   @NotNull final HbmWaterDoorBlockEntity be) {
         be.reconcileSkinOnce(level, pos, state);
         be.tickProgress(level, pos, state);
+        if (be.autoClose.ready(be, level, be.phase == DoorPhase.OPENING || be.phase == DoorPhase.OPENED,
+                be.phase == DoorPhase.OPENED) && state.getBlock() instanceof final HbmWaterDoorBlock doorBlock) {
+            doorBlock.closeAutomatically(level, pos);
+        }
     }
 
     private void tickProgress(@NotNull final Level level,
@@ -128,6 +141,7 @@ public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessContro
         if (!level.isClientSide() && level instanceof final ServerLevel serverLevel) {
             MdrNetwork.sendHbmWaterDoorSound(serverLevel, worldPosition, open ? (byte) 0 : (byte) 1);
         }
+        DoorAutoClose.transition(level, worldPosition, open, false, -1);
         markForSync(level, worldPosition, state);
     }
 
@@ -160,6 +174,7 @@ public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessContro
     }
 
     private void loadShared(@NotNull final ValueInput input) {
+        autoClose.load(input);
         skinIndex = Math.floorMod(input.getIntOr("SkinIndex", 0), HbmWaterDoorBlockItem.SKIN_COUNT);
         redstoneMode = DoorRedstoneMode.fromOrdinal(input.getIntOr("RedstoneMode", 0));
         accessLevel = DoorAccessLevel.fromOrdinal(input.getIntOr("AccessLevel", 0));
@@ -278,6 +293,7 @@ public class HbmWaterDoorBlockEntity extends BlockEntity implements AccessContro
     @Override
     protected void saveAdditional(@NotNull final ValueOutput output) {
         super.saveAdditional(output);
+        autoClose.save(output);
         output.putInt("SkinIndex", skinIndex);
         output.putInt("RedstoneMode", redstoneMode.ordinal());
         output.putInt("AccessLevel", accessLevel.ordinal());
