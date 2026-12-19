@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.blockentity;
 
+import dev.mostlyharmless.malisisdoorsreborn.common.AutoCloseDoor;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomSkinnedDoorHelper;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.access.AccessControlledDoor;
@@ -24,7 +26,14 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class HbmSecureAccessDoorBlockEntity extends BlockEntity implements AccessControlledDoor {
+public class HbmSecureAccessDoorBlockEntity extends BlockEntity implements AccessControlledDoor, AutoCloseDoor {
+
+    private final DoorAutoClose autoClose = new DoorAutoClose();
+
+    @Override
+    public @NotNull DoorAutoClose autoClose() {
+        return autoClose;
+    }
 
     private static final int OPENING_TIME = 120;
 
@@ -66,6 +75,10 @@ public class HbmSecureAccessDoorBlockEntity extends BlockEntity implements Acces
                 MdrNetwork.sendHbmSecureAccessDoorSound(serverLevel, pos, false);
             }
         }
+        if (be.autoClose.ready(be, level, open, !be.isMoving(true))
+                && state.getBlock() instanceof final HbmSecureAccessDoorBlock doorBlock) {
+            doorBlock.closeAutomatically(level, pos);
+        }
     }
 
     public boolean isMoving(final boolean open) {
@@ -83,6 +96,7 @@ public class HbmSecureAccessDoorBlockEntity extends BlockEntity implements Acces
     }
 
     private void loadShared(@NotNull final CompoundTag tag) {
+        autoClose.load(tag);
         skinIndex = Math.floorMod(tag.getInt("SkinIndex"), 4);
         redstoneMode = DoorRedstoneMode.fromOrdinal(tag.getInt("RedstoneMode"));
         accessLevel = tag.contains("AccessLevel") ? DoorAccessLevel.fromOrdinal(tag.getInt("AccessLevel")) : DoorAccessLevel.DEFAULT;
@@ -204,6 +218,7 @@ public class HbmSecureAccessDoorBlockEntity extends BlockEntity implements Acces
     @Override
     protected void saveAdditional(@NotNull final CompoundTag tag, @NotNull final HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        autoClose.save(tag);
         tag.putInt("SkinIndex", skinIndex);
         tag.putInt("RedstoneMode", redstoneMode.ordinal());
         tag.putInt("AccessLevel", accessLevel.ordinal());

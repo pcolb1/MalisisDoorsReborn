@@ -7,7 +7,10 @@ public enum HbmScrewdriverMode {
     CYCLE_DOOR_SKIN("Cycle Door Skin"),
     CYCLE_REDSTONE_BEHAVIOUR("Cycle Redstone Behaviour"),
     CYCLE_PULSE_DURATION("Cycle Pulse Duration"),
-    CYCLE_CARD_LEVELS("Cycle Card Levels");
+    CYCLE_CARD_LEVELS("Cycle Card Levels"),
+    TOGGLE_DOOR_PLACEMENT("Toggle Door Placement"),
+    RESET_PIN("Reset PIN"),
+    CYCLE_AUTO_CLOSE_DURATION("Cycle Auto-Close Duration");
 
     private final String displayName;
 

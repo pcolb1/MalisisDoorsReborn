@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.block;
 
+import dev.mostlyharmless.malisisdoorsreborn.block.StrengthConfiguredBlock;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomDoorBreakTarget;
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomSkinnedDoorTarget;
@@ -15,6 +17,8 @@ import dev.mostlyharmless.malisisdoorsreborn.network.MdrNetwork;
 import dev.mostlyharmless.malisisdoorsreborn.registry.MdrBlockEntities;
 import dev.mostlyharmless.malisisdoorsreborn.registry.MdrBlocks;
 import dev.mostlyharmless.malisisdoorsreborn.registry.MdrItems;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.util.RandomSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -28,6 +32,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -35,7 +40,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -66,7 +70,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 @SuppressWarnings("deprecation")
-public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, CustomDoorBreakTarget, CustomSkinnedDoorTarget, HbmScrewdriverDoorTarget, AccessCardDoorTarget {
+public class HbmCargoDoorBlock extends StrengthConfiguredBlock implements EntityBlock, SimpleWaterloggedBlock, CustomDoorBreakTarget, CustomSkinnedDoorTarget, HbmScrewdriverDoorTarget, AccessCardDoorTarget {
 
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
@@ -82,13 +86,8 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
     private static final int WIDTH = 3;
     private static final int HEIGHT = 3;
 
-    public HbmCargoDoorBlock() {
-        super(Properties.of()
-                .sound(SoundType.METAL)
-                .strength(5.0F, 50.0F)
-                .requiresCorrectToolForDrops()
-                .noOcclusion()
-                .dynamicShape());
+    public HbmCargoDoorBlock(final Properties properties) {
+        super(properties);
         registerDefaultState(stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(OPEN, false)
@@ -245,6 +244,7 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
                 door.setRedstoneMode(redstoneMode);
                 door.setAccessLevel(accessLevel);
                 door.setCardLevelMode(cardLevelMode);
+                DoorAutoClose.applyFromStack(stack, door);
             }
         }
     }
@@ -305,10 +305,14 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
                                                               @NotNull final BlockState state,
                                                               @NotNull final Player player,
                                                               @NotNull final HbmScrewdriverMode mode) {
+        if (mode == HbmScrewdriverMode.CYCLE_AUTO_CLOSE_DURATION) {
+            return DoorAutoClose.cycle(level, rootPos(pos, state), player);
+        }
+
         return switch (mode) {
-            case CYCLE_DOOR_SKIN, CYCLE_PULSE_DURATION -> InteractionResult.PASS;
             case CYCLE_REDSTONE_BEHAVIOUR -> cycleRedstoneModeWithScrewdriver(level, pos, state, player);
             case CYCLE_CARD_LEVELS -> cycleCardLevelModeWithScrewdriver(level, pos, state, player);
+            default -> InteractionResult.PASS;
         };
     }
 
@@ -389,24 +393,84 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
                          @NotNull final BlockState newState,
                          final boolean isMoving) {
         if (!level.isClientSide && state.getBlock() != newState.getBlock()) {
-            removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
+            if (state.getValue(PART) == HbmCargoDoorPart.ROOT && newState.is(Blocks.BARRIER)) {
+                scheduleRootReplacementCheck(level, pos, state.getValue(FACING));
+            } else {
+                removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
+            }
         }
         super.onRemove(state, level, pos, newState, isMoving);
     }
 
     @Override
-    public @NotNull BlockState playerWillDestroy(@NotNull final Level level,
-                                                 @NotNull final BlockPos pos,
-                                                 @NotNull final BlockState state,
-                                                 @NotNull final Player player) {
-        if (!level.isClientSide && !player.isCreative()) {
+    public void tick(@NotNull final BlockState state,
+                     @NotNull final ServerLevel level,
+                     @NotNull final BlockPos pos,
+                     @NotNull final RandomSource random) {
+        if (state.getValue(PART) != HbmCargoDoorPart.PART) return;
+        final BlockPos rootPos = rootPos(pos, state);
+        if (!level.isLoaded(rootPos)) {
+            level.scheduleTick(pos, this, 20);
+            return;
+        }
+        final BlockState root = level.getBlockState(rootPos);
+        if (root.getBlock() != this
+                || root.getValue(PART) != HbmCargoDoorPart.ROOT
+                || root.getValue(FACING) != state.getValue(FACING)) {
+            removeDoorParts(level, rootPos, state.getValue(FACING));
+        }
+    }
+
+    private void scheduleRootReplacementCheck(@NotNull final Level level,
+                                              @NotNull final BlockPos rootPos,
+                                              @NotNull final Direction facing) {
+        for (int x = 0; x < WIDTH; x++) {
+            for (int y = 0; y < HEIGHT; y++) {
+                final BlockPos partPos = partPos(rootPos, facing, x, y);
+                if (partPos.equals(rootPos) || !level.isLoaded(partPos)) continue;
+                final BlockState part = level.getBlockState(partPos);
+                if (isDoorPart(part, partPos, rootPos, facing, x, y)) {
+                    level.scheduleTick(partPos, this, 1);
+                }
+            }
+        }
+    }
+
+    private boolean isDoorPart(final BlockState state, final BlockPos pos,
+                               final BlockPos rootPos, final Direction facing,
+                               final int x, final int y) {
+        return state.getBlock() == this
+                && state.getValue(PART) == (x == ROOT_X_PART && y == ROOT_Y_PART ? HbmCargoDoorPart.ROOT : HbmCargoDoorPart.PART)
+                && state.getValue(FACING) == facing
+                && state.getValue(X_PART) == x
+                && state.getValue(Y_PART) == y
+                && rootPos(pos, state).equals(rootPos);
+    }
+
+    @Override
+    public boolean onDestroyedByPlayer(@NotNull final BlockState state,
+                                       @NotNull final Level level,
+                                       @NotNull final BlockPos pos,
+                                       @NotNull final Player player,
+                                       final boolean willHarvest,
+                                       @NotNull final FluidState fluid) {
+        if (willHarvest && level instanceof final ServerLevel serverLevel && !player.isCreative()) {
             final BlockPos rootPos = rootPos(pos, state);
             final BlockState root = level.getBlockState(rootPos);
             if (root.getBlock() == this && !pos.equals(rootPos)) {
-                level.destroyBlock(rootPos, true, player);
+                // Capture the root drops before removing the door's block entity.
+                final List<ItemStack> drops = Block.getDrops(root, serverLevel, rootPos,
+                        level.getBlockEntity(rootPos), player, ItemStack.EMPTY);
+                final boolean removed = super.onDestroyedByPlayer(state, level, pos, player, true, fluid);
+                if (removed) {
+                    for (final ItemStack drop : drops) {
+                        popResource(level, rootPos, drop);
+                    }
+                }
+                return removed;
             }
         }
-        return super.playerWillDestroy(level, pos, state, player);
+        return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
     }
 
     @Override
@@ -417,7 +481,7 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
         final DoorRedstoneMode redstoneMode = level.getBlockEntity(rootPos) instanceof final HbmCargoDoorBlockEntity door ? door.getRedstoneMode() : DoorRedstoneMode.DEFAULT;
         final DoorAccessLevel accessLevel = level.getBlockEntity(rootPos) instanceof final HbmCargoDoorBlockEntity door ? door.getAccessLevel() : DoorAccessLevel.DEFAULT;
         final AccessCardReaderCardLevelMode cardLevelMode = level.getBlockEntity(rootPos) instanceof final HbmCargoDoorBlockEntity door ? door.getCardLevelMode() : AccessCardReaderCardLevelMode.defaultValue();
-        return HbmCargoDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_CARGO_DOOR.get(), skinIndexAt(level, rootPos), redstoneMode, accessLevel, cardLevelMode);
+        return DoorAutoClose.copyToStack(HbmCargoDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_CARGO_DOOR.get(), skinIndexAt(level, rootPos), redstoneMode, accessLevel, cardLevelMode), level.getBlockEntity(rootPos));
     }
 
     @Override
@@ -431,7 +495,7 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
         final DoorRedstoneMode redstoneMode = blockEntity instanceof final HbmCargoDoorBlockEntity doorEntity ? doorEntity.getRedstoneMode() : DoorRedstoneMode.DEFAULT;
         final DoorAccessLevel accessLevel = blockEntity instanceof final HbmCargoDoorBlockEntity doorEntity ? doorEntity.getAccessLevel() : DoorAccessLevel.DEFAULT;
         final AccessCardReaderCardLevelMode cardLevelMode = blockEntity instanceof final HbmCargoDoorBlockEntity doorEntity ? doorEntity.getCardLevelMode() : AccessCardReaderCardLevelMode.defaultValue();
-        return List.of(HbmCargoDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_CARGO_DOOR.get(), skinIndex, redstoneMode, accessLevel, cardLevelMode));
+        return List.of(DoorAutoClose.copyToStack(HbmCargoDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_CARGO_DOOR.get(), skinIndex, redstoneMode, accessLevel, cardLevelMode), blockEntity));
     }
 
     @Override
@@ -447,6 +511,13 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
                                                    @NotNull final BlockGetter level,
                                                    @NotNull final BlockPos pos) {
         return fullDoorShape(state);
+    }
+
+    @Override
+    protected boolean isPathfindable(@NotNull final BlockState state,
+                                     @NotNull final PathComputationType type) {
+        if (type == PathComputationType.LAND) return state.getValue(OPEN);
+        return super.isPathfindable(state, type);
     }
 
     @Override
@@ -493,14 +564,14 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
         final int localY = state.getValue(Y_PART) - ROOT_Y_PART;
         VoxelShape shape = Shapes.empty();
 
-        if (xPart == 0 || xPart == WIDTH - 1) {
+        final double clamped = Math.max(0.0D, Math.min(1.0D, progress));
+
+        if (clamped < 1.0D && (xPart == 0 || xPart == WIDTH - 1)) {
             shape = Shapes.or(shape, sideFrameShape(facing, xPart));
         }
         if (localY == HEIGHT - 1) {
             shape = Shapes.or(shape, halfDepthShape(facing, 0, 0.25D, 1.0D));
         }
-
-        final double clamped = Math.max(0.0D, Math.min(1.0D, progress));
         final double bottomRaise = clamped * 2.0D;
         final double topRaise = state.getValue(OPEN)
                 ? Math.max(0.0D, clamped * 2.0D - 1.0D)
@@ -612,8 +683,9 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
         for (int x = 0; x < WIDTH; x++) {
             for (int y = 0; y < HEIGHT; y++) {
                 final BlockPos partPos = partPos(rootPos, facing, x, y);
+                if (!level.isLoaded(partPos)) continue;
                 final BlockState state = level.getBlockState(partPos);
-                if (state.getBlock() == this) {
+                if (isDoorPart(state, partPos, rootPos, facing, x, y)) {
                     level.setBlock(
                             partPos,
                             state.getValue(WATERLOGGED)
@@ -658,9 +730,19 @@ public class HbmCargoDoorBlock extends Block implements EntityBlock, SimpleWater
 
 
 
+    public void closeAutomatically(@NotNull final Level level, @NotNull final BlockPos rootPos) {
+        final BlockState root = level.getBlockState(rootPos);
+        if (root.getBlock() != this || !root.getValue(OPEN)) return;
+        final BlockEntity blockEntity = level.getBlockEntity(rootPos);
+        if (blockEntity == null || DoorAutoClose.heldOpen(blockEntity,
+                hasDoorSignal(level, rootPos, root.getValue(FACING)))) return;
+        setDoorOpen(level, rootPos, false, null);
+    }
+
     private void setDoorOpen(final Level level, final BlockPos rootPos, final boolean open, @Nullable final Player player) {
         final BlockState root = level.getBlockState(rootPos);
         if (root.getValue(OPEN) == open) return;
+        DoorAutoClose.transition(level, rootPos, open, player != null, -1);
         final Direction facing = root.getValue(FACING);
         updateDoorParts(level, rootPos, facing, null, open);
         level.gameEvent(player, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, rootPos);

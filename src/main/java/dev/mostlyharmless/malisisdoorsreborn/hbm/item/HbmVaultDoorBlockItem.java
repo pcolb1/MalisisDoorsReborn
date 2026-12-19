@@ -18,7 +18,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
@@ -34,7 +33,7 @@ public class HbmVaultDoorBlockItem extends TooltipBlockItem {
     public static final String SKIN_TAG = "SkinIndex";
     public static final String REDSTONE_MODE_TAG = "RedstoneMode";
     private static final String SKIN_PREVIEW_CYCLE_TAG = "SkinPreviewCycle";
-    public static final int SKIN_COUNT = 7;
+    public static final int SKIN_COUNT = 9;
 
     private static final String[] SKIN_TRANSLATION_KEYS = {
             "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_101",
@@ -43,7 +42,9 @@ public class HbmVaultDoorBlockItem extends TooltipBlockItem {
             "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_81",
             "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_111",
             "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_2",
-            "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_99"
+            "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_99",
+            "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_17",
+            "tooltip.malisisdoorsreborn.hbm_vault_door.skin.vault_18"
     };
 
     public HbmVaultDoorBlockItem(final Supplier<? extends Block> block,
@@ -192,11 +193,8 @@ public class HbmVaultDoorBlockItem extends TooltipBlockItem {
     }
 
     @Override
-    public void appendHoverText(@NotNull final ItemStack stack,
-                                @NotNull final Item.TooltipContext context,
-                                @NotNull final List<Component> tooltip,
-                                @NotNull final TooltipFlag flag) {
-        super.appendHoverText(stack, context, tooltip, flag);
+    protected void appendDoorProperties(@NotNull final ItemStack stack, @NotNull final List<Component> tooltip) {
+        super.appendDoorProperties(stack, tooltip);
         final DoorAccessLevel accessLevel = accessLevelFromStack(stack);
         final MutableComponent redstoneTooltip = Component.translatable("tooltip.malisisdoorsreborn.label.redstone", redstoneModeName(redstoneModeFromStack(stack))).withStyle(ChatFormatting.WHITE);
         if (accessLevel != DoorAccessLevel.DEFAULT) {
