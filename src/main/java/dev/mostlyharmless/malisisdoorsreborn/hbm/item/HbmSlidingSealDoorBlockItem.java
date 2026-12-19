@@ -15,9 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
-import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -182,12 +180,8 @@ public class HbmSlidingSealDoorBlockItem extends TooltipBlockItem {
     }
 
     @Override
-    public void appendHoverText(@NotNull final ItemStack stack,
-                                @NotNull final Item.TooltipContext context,
-                                @NotNull final TooltipDisplay tooltipDisplay,
-                                @NotNull final Consumer<Component> consumer,
-                                @NotNull final TooltipFlag flag) {
-        super.appendHoverText(stack, context, tooltipDisplay, consumer, flag);
+    protected void appendDoorProperties(@NotNull final ItemStack stack, @NotNull final Consumer<Component> consumer) {
+        super.appendDoorProperties(stack, consumer);
         final DoorAccessLevel accessLevel = accessLevelFromStack(stack);
         final MutableComponent redstoneTooltip = Component.translatable("tooltip.malisisdoorsreborn.label.redstone", redstoneModeName(redstoneModeFromStack(stack))).withStyle(ChatFormatting.WHITE);
         if (accessLevel != DoorAccessLevel.DEFAULT) {

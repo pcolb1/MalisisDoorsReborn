@@ -1,5 +1,7 @@
 package dev.mostlyharmless.malisisdoorsreborn.hbm.block;
 
+import dev.mostlyharmless.malisisdoorsreborn.block.StrengthConfiguredBlock;
+import dev.mostlyharmless.malisisdoorsreborn.common.DoorAutoClose;
 import dev.mostlyharmless.malisisdoorsreborn.common.DoorRedstoneMode;
 
 import dev.mostlyharmless.malisisdoorsreborn.block.CustomDoorBreakTarget;
@@ -28,11 +30,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
@@ -63,7 +67,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, CustomDoorBreakTarget, CustomSkinnedDoorTarget, HbmScrewdriverDoorTarget, AccessCardDoorTarget {
+public class HbmQeSlidingDoorBlock extends StrengthConfiguredBlock implements EntityBlock, SimpleWaterloggedBlock, CustomDoorBreakTarget, CustomSkinnedDoorTarget, HbmScrewdriverDoorTarget, AccessCardDoorTarget {
 
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
@@ -238,6 +242,7 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
                 door.setRedstoneMode(redstoneMode);
                 door.setAccessLevel(accessLevel);
                 door.setCardLevelMode(cardLevelMode);
+                DoorAutoClose.applyFromStack(stack, door);
             }
         }
     }
@@ -298,11 +303,15 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
                                                               @NotNull final BlockState state,
                                                               @NotNull final Player player,
                                                               @NotNull final HbmScrewdriverMode mode) {
+        if (mode == HbmScrewdriverMode.CYCLE_AUTO_CLOSE_DURATION) {
+            return DoorAutoClose.cycle(level, rootPos(pos, state), player);
+        }
+
         return switch (mode) {
             case CYCLE_DOOR_SKIN -> cycleSkinWithScrewdriver(level, pos, state, player);
             case CYCLE_REDSTONE_BEHAVIOUR -> cycleRedstoneModeWithScrewdriver(level, pos, state, player);
-            case CYCLE_PULSE_DURATION -> InteractionResult.PASS;
             case CYCLE_CARD_LEVELS -> cycleCardLevelModeWithScrewdriver(level, pos, state, player);
+            default -> InteractionResult.PASS;
         };
     }
 
@@ -402,23 +411,84 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
                                                @NotNull final ServerLevel level,
                                                @NotNull final BlockPos pos,
                                                final boolean movedByPiston) {
-        removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
+        if (state.getValue(PART) == HbmQeSlidingDoorPart.ROOT && level.getBlockState(pos).is(Blocks.BARRIER)) {
+            scheduleRootReplacementCheck(level, pos, state.getValue(FACING));
+        } else {
+            removeDoorParts(level, rootPos(pos, state), state.getValue(FACING));
+        }
         super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
     }
 
     @Override
-    public @NotNull BlockState playerWillDestroy(@NotNull final Level level,
-                                                 @NotNull final BlockPos pos,
-                                                 @NotNull final BlockState state,
-                                                 @NotNull final Player player) {
-        if (!level.isClientSide() && !player.isCreative()) {
+    public void tick(@NotNull final BlockState state,
+                     @NotNull final ServerLevel level,
+                     @NotNull final BlockPos pos,
+                     @NotNull final RandomSource random) {
+        if (state.getValue(PART) != HbmQeSlidingDoorPart.PART) return;
+        final BlockPos rootPos = rootPos(pos, state);
+        if (!level.isLoaded(rootPos)) {
+            level.scheduleTick(pos, this, 20);
+            return;
+        }
+        final BlockState root = level.getBlockState(rootPos);
+        if (root.getBlock() != this
+                || root.getValue(PART) != HbmQeSlidingDoorPart.ROOT
+                || root.getValue(FACING) != state.getValue(FACING)) {
+            removeDoorParts(level, rootPos, state.getValue(FACING));
+        }
+    }
+
+    private void scheduleRootReplacementCheck(@NotNull final Level level,
+                                              @NotNull final BlockPos rootPos,
+                                              @NotNull final Direction facing) {
+        for (int x = 0; x < WIDTH; x++) {
+            for (int y = 0; y < HEIGHT; y++) {
+                final BlockPos partPos = partPos(rootPos, facing, x, y);
+                if (partPos.equals(rootPos) || !level.isLoaded(partPos)) continue;
+                final BlockState part = level.getBlockState(partPos);
+                if (isDoorPart(part, partPos, rootPos, facing, x, y)) {
+                    level.scheduleTick(partPos, this, 1);
+                }
+            }
+        }
+    }
+
+    private boolean isDoorPart(final BlockState state, final BlockPos pos,
+                               final BlockPos rootPos, final Direction facing,
+                               final int x, final int y) {
+        return state.getBlock() == this
+                && state.getValue(PART) == (x == ROOT_X_PART && y == ROOT_Y_PART ? HbmQeSlidingDoorPart.ROOT : HbmQeSlidingDoorPart.PART)
+                && state.getValue(FACING) == facing
+                && state.getValue(X_PART) == x
+                && state.getValue(Y_PART) == y
+                && rootPos(pos, state).equals(rootPos);
+    }
+
+    @Override
+    public boolean onDestroyedByPlayer(@NotNull final BlockState state,
+                                       @NotNull final Level level,
+                                       @NotNull final BlockPos pos,
+                                       @NotNull final Player player,
+                                       @NotNull final ItemStack toolStack,
+                                       final boolean willHarvest,
+                                       @NotNull final FluidState fluid) {
+        if (willHarvest && level instanceof final ServerLevel serverLevel && !player.isCreative()) {
             final BlockPos rootPos = rootPos(pos, state);
             final BlockState root = level.getBlockState(rootPos);
             if (root.getBlock() == this && !pos.equals(rootPos)) {
-                level.destroyBlock(rootPos, true, player);
+                // Capture the root drops before removing the door's block entity.
+                final List<ItemStack> drops = Block.getDrops(root, serverLevel, rootPos,
+                        level.getBlockEntity(rootPos), player, toolStack);
+                final boolean removed = super.onDestroyedByPlayer(state, level, pos, player, toolStack, true, fluid);
+                if (removed) {
+                    for (final ItemStack drop : drops) {
+                        popResource(level, rootPos, drop);
+                    }
+                }
+                return removed;
             }
         }
-        return super.playerWillDestroy(level, pos, state, player);
+        return super.onDestroyedByPlayer(state, level, pos, player, toolStack, willHarvest, fluid);
     }
 
     @Override
@@ -431,7 +501,7 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
         final DoorRedstoneMode redstoneMode = level.getBlockEntity(rootPos) instanceof final HbmQeSlidingDoorBlockEntity door ? door.getRedstoneMode() : DoorRedstoneMode.DEFAULT;
         final DoorAccessLevel accessLevel = level.getBlockEntity(rootPos) instanceof final HbmQeSlidingDoorBlockEntity door ? door.getAccessLevel() : DoorAccessLevel.DEFAULT;
         final AccessCardReaderCardLevelMode cardLevelMode = level.getBlockEntity(rootPos) instanceof final HbmQeSlidingDoorBlockEntity door ? door.getCardLevelMode() : AccessCardReaderCardLevelMode.defaultValue();
-        return HbmQeSlidingDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_QE_SLIDING_DOOR.get(), skinIndexAt(level, rootPos), redstoneMode, accessLevel, cardLevelMode);
+        return DoorAutoClose.copyToStack(HbmQeSlidingDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_QE_SLIDING_DOOR.get(), skinIndexAt(level, rootPos), redstoneMode, accessLevel, cardLevelMode), level.getBlockEntity(rootPos));
     }
 
     @Override
@@ -445,7 +515,7 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
         final DoorRedstoneMode redstoneMode = blockEntity instanceof final HbmQeSlidingDoorBlockEntity doorEntity ? doorEntity.getRedstoneMode() : DoorRedstoneMode.DEFAULT;
         final DoorAccessLevel accessLevel = blockEntity instanceof final HbmQeSlidingDoorBlockEntity doorEntity ? doorEntity.getAccessLevel() : DoorAccessLevel.DEFAULT;
         final AccessCardReaderCardLevelMode cardLevelMode = blockEntity instanceof final HbmQeSlidingDoorBlockEntity doorEntity ? doorEntity.getCardLevelMode() : AccessCardReaderCardLevelMode.defaultValue();
-        return List.of(HbmQeSlidingDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_QE_SLIDING_DOOR.get(), skinIndex, redstoneMode, accessLevel, cardLevelMode));
+        return List.of(DoorAutoClose.copyToStack(HbmQeSlidingDoorBlockItem.stackWithSkinRedstoneAccess(MdrItems.HBM_QE_SLIDING_DOOR.get(), skinIndex, redstoneMode, accessLevel, cardLevelMode), blockEntity));
     }
 
     @Override
@@ -461,6 +531,13 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
                                                    @NotNull final BlockGetter level,
                                                    @NotNull final BlockPos pos) {
         return centralSelectionShape(state);
+    }
+
+    @Override
+    protected boolean isPathfindable(@NotNull final BlockState state,
+                                     @NotNull final PathComputationType type) {
+        if (type == PathComputationType.LAND) return state.getValue(OPEN);
+        return super.isPathfindable(state, type);
     }
 
     @Override
@@ -614,8 +691,9 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
         for (int x = 0; x < WIDTH; x++) {
             for (int y = 0; y < HEIGHT; y++) {
                 final BlockPos partPos = partPos(rootPos, facing, x, y);
+                if (!level.isLoaded(partPos)) continue;
                 final BlockState state = level.getBlockState(partPos);
-                if (state.getBlock() == this) {
+                if (isDoorPart(state, partPos, rootPos, facing, x, y)) {
                     level.setBlock(
                             partPos,
                             state.getValue(WATERLOGGED)
@@ -672,11 +750,22 @@ public class HbmQeSlidingDoorBlock extends Block implements EntityBlock, SimpleW
 
 
 
+    public void closeAutomatically(@NotNull final Level level, @NotNull final BlockPos rootPos) {
+        final BlockState root = level.getBlockState(rootPos);
+        if (root.getBlock() != this || !root.getValue(OPEN)) return;
+        final BlockEntity blockEntity = level.getBlockEntity(rootPos);
+        if (blockEntity == null || DoorAutoClose.heldOpen(blockEntity,
+                hasDoorSignal(level, rootPos, root.getValue(FACING)))) return;
+        setDoorOpen(level, rootPos, false, null);
+    }
+
     private void setDoorOpen(final Level level, final BlockPos rootPos, final boolean open, @Nullable final Player player) {
         final BlockState root = level.getBlockState(rootPos);
         if (root.getValue(OPEN) == open) return;
         if (level.getBlockEntity(rootPos) instanceof final HbmQeSlidingDoorBlockEntity door) {
+            if (door.isMoving()) return;
             door.setOpen(open);
+            DoorAutoClose.transition(level, rootPos, open, player != null, -1);
             level.gameEvent(player, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, rootPos);
         }
     }
