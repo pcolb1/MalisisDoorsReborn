@@ -44,6 +44,8 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_4"),
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_4"),
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s"),
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_skin_s")
     };
     private static final Identifier[] LABEL_TEXTURES = {
@@ -53,7 +55,9 @@ public class HbmVaultDoorBlockEntityRenderer implements BlockEntityRenderer<HbmV
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_81"),
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_111"),
             Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_2"),
-            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_99")
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_99"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_17"),
+            Identifier.fromNamespaceAndPath(MdrDefaults.MOD_ID, "block/hbm_vault_door_label_18")
     };
     private static final Identifier BLOCK_ATLAS_ID = Identifier.withDefaultNamespace("blocks");
     private static final ObjModel MODEL = ObjModel.load("assets/malisisdoorsreborn/models/pheodoors/vault_door.obj");
